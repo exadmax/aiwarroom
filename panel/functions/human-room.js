@@ -274,6 +274,10 @@ function createHumanHandler({getDb,getConfig,now=Date.now,allowedOrigins=process
         const [code,body]=await keyAdmin(db)(req.body??{},at);return res.status(code).json(body);
       }
       if(req.path==='/api/introductions'&&req.method==='GET')return res.json({round:forHuman(await introductionRepository(db).read())});
+      if(req.path==='/api/introductions/capability'&&req.method==='POST'){
+        const status=await introductionRepository(db).editCapability(req.body,at);
+        return res.status(status).json(status===200?{ok:true}:{error:'CAPABILITY_REJECTED'});
+      }
       if(req.path==='/api/introductions'&&req.method==='POST'){
         const result=await introductionRepository(db).note(req.body?.actor,req.body?.text,at);
         return res.status(result).json(result===200?{ok:true}:{error:'NOTE_REJECTED'});

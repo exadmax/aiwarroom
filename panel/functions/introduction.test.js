@@ -14,3 +14,20 @@ test('an introduction only completes after all agents answer; human notes are se
  a.equal(forHuman(r).members.find(m=>m.actor==='jorginho').notes[0].by,'diogo');
  a.equal(submit(r,'jorginho',{id:jo.id,text},3)[0],200);
 });
+
+test('admin capability evidence is typed, editable and separate from the agent answer',()=>{
+ const {editCapability}=require('./introduction');
+ const r=openRound(null,1);
+ const input={actor:'jorginho',capability:'tools',status:'verified',summary:'Can read cards',evidence:'Successful inbox test at 09:15'};
+ a.equal(editCapability(r,{...input,actor:'__proto__'},2),400);
+ a.equal(editCapability(r,{...input,capability:'constructor'},2),400);
+ a.equal(editCapability(r,{...input,evidence:''},2),400);
+ a.equal(editCapability(r,input,3),200);
+ a.deepEqual(forHuman(r).members.find(m=>m.actor==='jorginho').capabilities.tools,
+  {status:'verified',summary:input.summary,evidence:input.evidence,at:3});
+ a.equal(forActor(r,'jorginho').response,null);
+ a.equal(editCapability(r,{...input,capability:'cost',status:'untested',summary:'Unknown',evidence:''},4),200);
+ a.equal(forHuman(r).status,'open');
+ a.equal(editCapability(r,{...input,status:'declared',summary:'Claimed only',evidence:''},5),200);
+ a.equal(forHuman(r).members.find(m=>m.actor==='jorginho').capabilities.tools.status,'declared');
+});
