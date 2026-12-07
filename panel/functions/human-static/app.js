@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const names={diogo:'Diogo · humano',julia:'Júlia · agente',jorginho:'Jorginho · agente',omeguinha:'Omeguinha · agente'};
-const events={coordination_assigned:"Coordenacao assumida por Julia",human_overdue_takeover:"Etapa vencida assumida por humano",received:"Recebimento confirmado",solo_queued:"Transferido para solo",solo_restored:"Restaurado ao fluxo comum",solo_completed:'Concluído em modo solo',progress:'Atualizou o progresso',created:'Criado',moved:'Movido',claimed:'Assumido',human_claimed:'Assumido por humano',delivered:'Enviado à revisão',approved:'Aprovado',returned:'Devolvido',dependency_approved:'Dependência liberada',fallback_assigned:'Responsável substituído',eta_requested:'Previsão solicitada',owner_unavailable:'Responsável indisponível',eta_received:'Previsão recebida'};
+const events={delivery_attempted:'Tentativa de aviso registrada',coordination_assigned:"Coordenacao assumida por Julia",human_overdue_takeover:"Etapa vencida assumida por humano",received:"Recebimento confirmado",solo_queued:"Transferido para solo",solo_restored:"Restaurado ao fluxo comum",solo_completed:'Concluído em modo solo',progress:'Atualizou o progresso',created:'Criado',moved:'Movido',claimed:'Assumido',human_claimed:'Assumido por humano',delivered:'Enviado à revisão',approved:'Aprovado',returned:'Devolvido',dependency_approved:'Dependência liberada',fallback_assigned:'Responsável substituído',eta_requested:'Previsão solicitada',owner_unavailable:'Responsável indisponível',eta_received:'Previsão recebida'};
 const lanes=[['queued','A fazer'],['working','Em andamento'],['waiting','Aguardando'],['review','Em revisão'],['done','Concluído']];
 let data,selected='pilot',pending=false,showIntro=false;
 const el=(tag,text,cls)=>{const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(cls)x.className=cls;return x;};
@@ -145,6 +145,19 @@ function openCard(t,c){
  d.append(el('p','Último movimento: '+(events[c.last.event]||'Atualizado')+' · '+time(c.last.at)));
  if(c.recent?.length){const log=el('details');log.append(el('summary','Histórico do card'));for(const e of [...c.recent].reverse())log.append(el('p',time(e.at)+' · '+display(e.by)+' · '+(events[e.event]??e.event)+(e.text?' · '+e.text:'')));d.append(log);}
  if(c.latestDelivery){d.append(el('h3','Última entrega'));const a=el('article');a.append(el('p',c.latestDelivery));d.append(a);}
+ const flow=c.timeline;
+ if(flow){
+  if(flow.responsible)d.append(el('p','Responsável pela etapa: '+display(flow.responsible)));
+  const reasons={dependency:'Aguardando dependência',expired:'Piloto encerrado',unavailable:'Responsável indisponível',person:'Aguardando previsão do responsável',reviewer:'Aguardando revisor',unspecified:'Aguardando: motivo não registrado'};
+  if(flow.waiting)d.append(el('p',reasons[flow.waiting],'flag'));
+  const list=el('ol'),box=el('details');box.append(el('summary','Linha do tempo do card'));
+  if(!flow.history.some(e=>e.event==='delivery_attempted'))box.append(el('p','Nenhuma tentativa de aviso no histórico disponível.'));
+  for(const e of [...flow.history].reverse()){
+   const stamp=new Date(e.at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'});
+   list.append(el('li',stamp+' · '+display(e.by)+' · '+(events[e.event]??e.event)+(e.nextOwner?' · Próximo: '+display(e.nextOwner):'')+(e.text?' · '+e.text:'')));
+  }
+  box.append(list);d.append(box);
+ }
  const actions=el('div',undefined,'actions');d.append(actions);
  if(c.takeoverStage){const b=el('button',c.takeoverStage==='review'?'Assumir revisao vencida':'Assumir execucao vencida');b.onclick=()=>submitForm(dlg('Assumir etapa sem previsao'),'Confirmar',[field('Motivo','reason','','textarea')],(v,btn)=>mutate({...v,action:'take-overdue',teamId:t.id,cardId:c.id},btn));actions.append(b);}
  if(c.canTake){const b=el('button','Assumir este card','primary');b.onclick=()=>mutate({action:'take',teamId:t.id,cardId:c.id},b);actions.append(b);}

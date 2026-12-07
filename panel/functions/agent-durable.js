@@ -53,7 +53,7 @@ function moveCards(team,work,key,mode,args,at){
    if(args.receiptId!==id)return [409,{error:'STALE_RECEIPT'}];
    if(c.receipt?.id===id)return [200,{receivedAt:c.receipt.at,duplicate:true},false];
    c.receipt={id,by:key.actor,at,role:key.role};
-   c.history=[...(c.history??[]),{event:'received',by:key.actor,at}].slice(-30);
+   c.history=[...(c.history??[]),{event:'received',by:key.actor,at,nextOwner:key.actor}].slice(-30);
    return [200,{receivedAt:at},true];
  }
  if(mode==='eta'){
@@ -90,7 +90,7 @@ function moveCards(team,work,key,mode,args,at){
    if(!text||text.length>900||!['approve','return'].includes(args.decision))return [400,{error:'INVALID_REVIEW'}];
    c.status=args.decision==='approve'?'done':'queued';if(c.status==='queued'){c.receiptCycle=(c.receiptCycle??0)+1;delete c.receipt;}event=c.status==='done'?'approved':'returned';stageBudget.complete(c,at);
  }else return [403,{error:'WRONG_ROLE'}];
- c.history=[...(c.history??[]),{by:key.actor,at,event,...(text?{text}:{})}].slice(-30);
+ c.history=[...(c.history??[]),{by:key.actor,at,event,...(['claimed','delivered','returned'].includes(event)?{nextOwner:(event==='delivered'?c.reviewer:c.assignee)??null}:{}),...(text?{text}:{})}].slice(-30);
  return [200,{card:projection(c,at)},true];
 }
 function createDurableHandler({getDb,now=Date.now}){
