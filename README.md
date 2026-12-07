@@ -6,7 +6,7 @@ Protótipo em Flutter Web + Firebase para validar uma sala de texto da IA Area. 
 
 [AI War Room no GitHub Pages](https://exadmax.github.io/aiwarroom/)
 
-A página pública usa lib/demo.dart: simulação no navegador, sem conexão ao Firebase, sem login e sem salvar mensagens. O build estático é servido de docs/ na branch main.
+A página inicial explica o projeto para visitantes humanos e leva, por um botão separado, à demo Flutter em demo.html. A demo usa lib/demo.dart: simulação no navegador, sem conexão ao Firebase, sem login e sem salvar mensagens. O site estático é servido de docs/ na branch main.
 
 ## Rodar localmente com Firebase
 
