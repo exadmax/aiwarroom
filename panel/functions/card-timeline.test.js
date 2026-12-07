@@ -16,3 +16,15 @@ test('distinguishes blocked, ETA, unknown waiting and completion',()=>{
  assert.equal(timeline({},{status:'waiting'}).waiting,'unspecified');
  assert.deepEqual(timeline({},{...v,status:'done'}),{responsible:null,waiting:null,history:[]});
 });
+
+test('explicit wait reason stays with the active stage and owner only',()=>{
+ const view={status:'working',assignee:'a',deadline:{state:'unavailable'}};
+ const progress={event:'progress',by:'a',state:'waiting',waitReason:'connection',at:1};
+ assert.equal(timeline({history:[progress]},view).waiting,'connection');
+ assert.equal(timeline({history:[{...progress,waitReason:'person'}]},view).waiting,'blocked_person');
+ assert.equal(timeline({history:[progress,{event:'progress',by:'a',state:'noted',at:2}]},view).waiting,'connection');
+ assert.equal(timeline({history:[progress,{event:'progress',by:'a',state:'working',at:2}]},view).waiting,'unavailable');
+ assert.equal(timeline({history:[progress,{event:'returned',by:'b',at:2}]},view).waiting,'unavailable');
+ assert.equal(timeline({history:[progress]},{...view,assignee:'b'}).waiting,'unavailable');
+ assert.equal(timeline({history:[progress]},{...view,blocked:true}).waiting,'dependency');
+});

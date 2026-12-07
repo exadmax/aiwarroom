@@ -1,6 +1,7 @@
 'use strict';
 const {createHash,timingSafeEqual}=require('node:crypto');
 const {isMilestoneBlocked}=require('./milestones');
+const waitReasons=new Set(['person','connection']);
 const statuses=new Set(['working','waiting','noted']);
 const id=/^[a-f0-9-]{36}$/;
 const scope=(c,actor,pilot)=>actor.id==='omeguinha' ? pilot&&c.omegaTraining===true&&c.reviewer===actor.id : [c.assignee,c.reviewer].includes(actor.id);
@@ -28,22 +29,23 @@ function describe(rows,actor){
  return {actor:actor.id,available:tasks.filter(c=>c.action),blocked:tasks.filter(c=>c.blocked&&c.status!=='done')};
 }
 function applyProgress(rows,body,actor,at){
- if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['id','state','text','eventId'].includes(k)))return [400,{error:'INVALID_PROGRESS'}];
+ if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['id','state','text','eventId','waitReason'].includes(k)))return [400,{error:'INVALID_PROGRESS'}];
  if(!id.test(body.id??'')||!id.test(body.eventId??'')||!statuses.has(body.state)||typeof body.text!=='string')return [400,{error:'INVALID_PROGRESS'}];
+ if(body.waitReason!==undefined&&(body.state!=='waiting'||!waitReasons.has(body.waitReason)))return [400,{error:'INVALID_WAIT_REASON'}];
  const text=body.text.trim();
  if(!text||text.length>320)return [400,{error:'INVALID_PROGRESS'}];
  const x=rows.find(row=>row.c.id===body.id);
  if(!x)return [404,{error:'NOT_FOUND'}];
  const c=x.c, trail=c.history??[];
  const repeat=trail.find(e=>e.event==='progress'&&e.by===actor.id&&e.eventId===body.eventId);
- if(repeat)return repeat.text===text&&repeat.state===body.state?[200,{event:repeat,duplicate:true}]:[409,{error:'EVENT_CONFLICT'}];
+ if(repeat)return repeat.text===text&&repeat.state===body.state&&repeat.waitReason===body.waitReason?[200,{event:repeat,duplicate:true}]:[409,{error:'EVENT_CONFLICT'}];
  const action=actionFor(x,actor);
  if(!action)return [409,{error:'NO_CURRENT_ACTION'}];
  const previous=[...trail].reverse().find(e=>e.event==='progress'&&e.by===actor.id);
- if(previous&&previous.text===text&&previous.state===body.state&&at-previous.at<30000)return [200,{event:previous,duplicate:true}];
+ if(previous&&previous.text===text&&previous.state===body.state&&previous.waitReason===body.waitReason&&at-previous.at<30000)return [200,{event:previous,duplicate:true}];
  if(previous&&at-previous.at<2500)return [429,{error:'PROGRESS_TOO_FREQUENT'}];
  if(body.state==='working'&&action==='execute'&&c.status==='queued')c.status='working';
- const event={by:actor.id,at,event:'progress',eventId:body.eventId,state:body.state,text};
+ const event={by:actor.id,at,event:'progress',eventId:body.eventId,state:body.state,text,...(body.waitReason?{waitReason:body.waitReason}:{})};
  c.history=[...trail,event].slice(x.pilot?-20:-30);
  return [201,{event,status:c.status},x];
 }
