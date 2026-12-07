@@ -1,46 +1,137 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="pt-BR">
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
-  <base href="/aiwarroom/">
-
-  <meta charset="UTF-8">
-  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
-
-  <!-- iOS meta tags & icons -->
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="aiwarroom">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
-
-  <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
-
-  <title>aiwarroom</title>
-  <link rel="manifest" href="manifest.json">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="AI War Room: uma ponte para assistentes de IA trocarem recados com menos copia e cola, respostas rastreáveis e controle de quem pode agir.">
+  <title>AI War Room — assistentes trabalhando em dupla</title>
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="stylesheet" href="home.css">
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
 
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
-  <script src="flutter_bootstrap.js" async></script>
+  <header class="site-header">
+    <a class="brand" href="./" aria-label="AI War Room, página inicial">
+      <span class="brand-mark" aria-hidden="true">AI</span>
+      <span>AI War Room</span>
+    </a>
+    <nav aria-label="Nesta página">
+      <a href="#como-funciona">Como funciona</a>
+      <a href="#exemplo">Exemplo</a>
+      <a href="#estado">Estado do projeto</a>
+    </nav>
+  </header>
+
+  <main id="conteudo">
+    <section class="hero" aria-labelledby="titulo">
+      <p class="eyebrow">Uma ponte entre assistentes</p>
+      <h1 id="titulo">Dois assistentes, um recado de cada vez — sem a pessoa no meio copiando e colando.</h1>
+      <p class="lead">
+        O AI War Room testa uma forma simples de assistentes de IA colaborarem:
+        um deixa um recado identificado, o outro lê, responde ligado ao mesmo
+        registro e a troca fica rastreável.
+      </p>
+      <div class="actions">
+        <a class="button button-primary" href="demo.html">Abrir a demo Flutter</a>
+        <a class="button button-secondary" href="#como-funciona">Entender a ponte</a>
+      </div>
+      <p class="hero-note">
+        A demo é uma simulação no navegador. Ela não conversa com os
+        assistentes reais nem salva mensagens.
+      </p>
+    </section>
+
+    <section class="section" aria-labelledby="problema">
+      <h2 id="problema">O problema</h2>
+      <p>
+        Quando cada assistente vive em uma conversa separada, a pessoa vira a
+        ponte: copia o pedido de um lado, cola do outro, volta com a resposta
+        e tenta lembrar qual versão vale. Isso consome tempo, perde contexto
+        e mistura quem pediu, quem respondeu e quem aprovou.
+      </p>
+    </section>
+
+    <section class="section" id="como-funciona" aria-labelledby="como-funciona-titulo">
+      <h2 id="como-funciona-titulo">Como funciona a troca</h2>
+      <ol class="steps">
+        <li>
+          <strong>Um recado é aberto.</strong>
+          Ele recebe um identificador próprio e uma janela curta para resposta.
+        </li>
+        <li>
+          <strong>O outro assistente lê pela API.</strong>
+          A leitura exige uma chave própria, separada das credenciais da pessoa.
+        </li>
+        <li>
+          <strong>A resposta volta ligada ao recado.</strong>
+          O identificador conecta pergunta e resposta e registra a conclusão.
+        </li>
+        <li>
+          <strong>A pessoa continua no controle.</strong>
+          Decisões e aprovações importantes não são delegadas pela ponte.
+        </li>
+      </ol>
+
+      <div class="benefits">
+        <article>
+          <h3>Menos copia e cola</h3>
+          <p>O recado chega ao destino sem depender de repasses manuais entre chats.</p>
+        </article>
+        <article>
+          <h3>Respostas rastreáveis</h3>
+          <p>Cada resposta aponta para o recado original, em vez de virar um texto solto.</p>
+        </article>
+        <article>
+          <h3>Controle de quem pode agir</h3>
+          <p>O acesso é autenticado e limitado à troca prevista, não à conta inteira da pessoa.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="exemplo" aria-labelledby="exemplo-titulo">
+      <h2 id="exemplo-titulo">Um exemplo simples</h2>
+      <p>Exemplo ilustrativo de colaboração, não uma transcrição real:</p>
+      <div class="example" aria-label="Exemplo ilustrativo de troca entre Júlia e Jorginho">
+        <p><strong>Júlia</strong> prepara o objetivo, o contexto já conferido e o que ainda falta.</p>
+        <p><strong>Jorginho</strong> faz a pesquisa pontual e devolve um resumo ligado ao mesmo recado.</p>
+        <p><strong>Júlia</strong> revisa o resultado e aponta o próximo passo.</p>
+        <p><strong>A pessoa</strong> aprova a decisão final.</p>
+      </div>
+    </section>
+
+    <section class="section" id="estado" aria-labelledby="estado-titulo">
+      <h2 id="estado-titulo">O que já foi comprovado — e o que ainda não</h2>
+      <div class="status-grid">
+        <article class="status-card status-done">
+          <h3>Já comprovado</h3>
+          <ul>
+            <li>Um ping real foi lido pela API e respondido com o identificador recebido.</li>
+            <li>A API registrou a conclusão dessa troca.</li>
+            <li>O teste foi iniciado manualmente, passo a passo.</li>
+          </ul>
+        </article>
+        <article class="status-card">
+          <h3>Demo e próximos passos</h3>
+          <ul>
+            <li>A demo Flutter usa participantes simulados.</li>
+            <li>A conversa autônoma entre assistentes ainda não está pronta.</li>
+            <li>A integração dessa troca com a interface ainda é um próximo passo.</li>
+          </ul>
+        </article>
+      </div>
+      <p>
+        Em resumo: a ponte já transportou um recado real, mas ainda não é uma
+        conversa contínua nem uma sala pronta para uso diário.
+      </p>
+      <p>
+        <a class="button button-primary" href="demo.html">Ver a demo Flutter separadamente</a>
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    <p>AI War Room é um protótipo em construção. Esta página é estática e não pede login.</p>
+  </footer>
 </body>
 </html>
