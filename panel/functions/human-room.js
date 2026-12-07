@@ -3,6 +3,7 @@ const {randomUUID, createHmac, createHash, timingSafeEqual} = require('node:cryp
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const budget=require('./card-stage-budget');
+const {timeline}=require('./card-timeline');
 const {isSolo,mode:soloMode}=require('./solo-card');
 const {evidenceRoute}=require('./card-evidence');
 const {keyAdmin}=require('./agent-durable');
@@ -25,7 +26,7 @@ const clean = (v,n) => typeof v === 'string' && v.trim().length > 0 && v.trim().
 const hash = v => createHash('sha256').update(v).digest();
 const equal = (a,b) => typeof a === 'string' && typeof b === 'string' && timingSafeEqual(hash(a),hash(b));
 const last = (c) => c.history?.at(-1);
-const append = (c,event,at,text) => { c.history = [...(c.history ?? []),{event,at,by:'diogo',...(text?{text}:{})}].slice(-30); };
+const append = (c,event,at,text,nextOwner) => { c.history = [...(c.history ?? []),{event,at,by:'diogo',...(nextOwner?{nextOwner}:{}),...(text?{text}:{})}].slice(-30); };
 const depBlocked = c => Boolean(c.dependsOn && c.dependencyApprovedAt == null);
 const clearReceipt=c=>{c.receiptCycle=(c.receiptCycle??0)+1;delete c.receipt;};
 const takeoverStage=(c,pilot,at)=>{
@@ -71,7 +72,7 @@ function editCard(c,action,body,pilot,at,board) {
     c.assignee='diogo'; c.status='working';clearReceipt(c);
     budget.start(c,'diogo','execute',at);
     if (c.timePolicy) c.deadline={owner:'diogo',dueAt:at+c.timePolicy.dueMinutes*60000,state:'on_time'};
-    append(c,'human_claimed',at,prev); return 200;
+    append(c,'human_claimed',at,prev,c.assignee); return 200;
   }
   if (action === 'submit') {
     const evidence=clean(body.evidence,900);
@@ -80,7 +81,7 @@ function editCard(c,action,body,pilot,at,board) {
     c.status='review'; delete c.deadline;clearReceipt(c);
     budget.complete(c,at);budget.start(c,c.reviewer,'review',at);
     if(c.timePolicy) c.deadline={owner:c.reviewer,dueAt:at+c.timePolicy.dueMinutes*60000,state:'on_time'};
-    append(c,'delivered',at,evidence); return 200;
+    append(c,'delivered',at,evidence,c.reviewer); return 200;
   }
   if(action==='move'){
     if(!view.canMove || !['queued','working','waiting'].includes(body.status))return 409;
@@ -153,7 +154,7 @@ function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
     const unlockAfter=body.unlockAfter||null;
     if(unlockAfter&&!milestones(work,team.id).some(m=>m.id===unlockAfter))return 400;
     if(team.cards.length>=24)return 429;
-    team.cards.push({id:makeId(),title,note,assignee:body.assignee,reviewer:solo?null:body.reviewer,...(solo?{completionMode:soloMode,stageBudget:{executionMinutes:10,reviewMinutes:10}}:{}),...(unlockAfter?{unlockAfter}:{}),status:'queued',createdAt:at,history:[{event:'created',by:'diogo',at}]});
+    team.cards.push({id:makeId(),title,note,assignee:body.assignee,reviewer:solo?null:body.reviewer,...(solo?{completionMode:soloMode,stageBudget:{executionMinutes:10,reviewMinutes:10}}:{}),...(unlockAfter?{unlockAfter}:{}),status:'queued',createdAt:at,history:[{event:'created',by:'diogo',at,nextOwner:body.assignee}]});
     return 200;
   }
   if(!idPattern.test(cardId??''))return 400;
@@ -205,7 +206,7 @@ function viewWorkspace(work,pilotRows,at) {
   const cards=(rows,pilot,id,team)=>rows.map(c=>{
     const view=cardView(c,pilot,at);
     if(!pilot&&isMilestoneBlocked(team,c,work))Object.assign(view,{blocked:true,canTake:false,canMove:false,canSubmit:false,canReview:false,takeoverStage:null});
-    return {...view,unlockAfter:c.unlockAfter??null,
+    return {...view,timeline:timeline(c,view),unlockAfter:c.unlockAfter??null,
     description: c.note ?? c.text ?? '',
     comments:work.comments[id+'_'+c.id]??[]};});
   return {now:at,teams:[
