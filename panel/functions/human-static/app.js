@@ -1,0 +1,197 @@
+'use strict';
+const $=id=>document.getElementById(id);
+const names={diogo:'Diogo · humano',julia:'Júlia · agente',jorginho:'Jorginho · agente',omeguinha:'Omeguinha · agente'};
+const events={coordination_assigned:"Coordenacao assumida por Julia",human_overdue_takeover:"Etapa vencida assumida por humano",received:"Recebimento confirmado",solo_queued:"Transferido para solo",solo_restored:"Restaurado ao fluxo comum",solo_completed:'Concluído em modo solo',progress:'Atualizou o progresso',created:'Criado',moved:'Movido',claimed:'Assumido',human_claimed:'Assumido por humano',delivered:'Enviado à revisão',approved:'Aprovado',returned:'Devolvido',dependency_approved:'Dependência liberada',fallback_assigned:'Responsável substituído',eta_requested:'Previsão solicitada',owner_unavailable:'Responsável indisponível',eta_received:'Previsão recebida'};
+const lanes=[['queued','A fazer'],['working','Em andamento'],['waiting','Aguardando'],['review','Em revisão'],['done','Concluído']];
+let data,selected='pilot',pending=false,showIntro=false;
+const el=(tag,text,cls)=>{const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(cls)x.className=cls;return x;};
+const display=id=>names[id]||id||'Sem responsável';
+const time=v=>v?new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}).format(new Date(v)):'';
+function showNotice(s){$('notice').textContent=s;}
+async function api(path,body){
+  const r=await fetch('/api/'+path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'});
+  if(!r.ok){const error=new Error({400:'Confira os campos.',401:'Acesso não reconhecido. Confira seu login.',403:'Ação não autorizada.',404:'Não encontrado.',409:'O card ou o time mudou. Atualize o quadro.',429:'Limite do piloto atingido.',413:'Arquivo acima do limite de 3 MB.',503:'O Firebase não respondeu. Tente de novo.'}[r.status]||'Não foi possível concluir.');error.status=r.status;throw error;}
+  return r.json();
+}
+function gate(on){$('gate').hidden=!on;$('room').hidden=on||showIntro;$('introductions').hidden=on||!showIntro;$('introductions-toggle').hidden=on;$('logout').hidden=on;}
+const profileLabels={CAPACIDADES:'O que consegue fazer',AVISOS:'Avisos e push',ATIVACAO:'O que acorda o agente',EVIDENCIA:'Evidência e limites'};
+async function profiles(){
+ const root=$('introductions');const {round}=await api('introductions');root.replaceChildren(el('p','ONBOARDING · FORA DO KANBAN','eyebrow'),el('h1','Ficha do personagem'));
+ if(!round){root.append(el('p','A rodada ainda não foi aberta.'));return;}
+ const n=round.members.filter(x=>x.status==='answered').length;
+ root.append(el('p',(round.status==='done'?'Rodada concluída':'Rodada aberta')+' · '+n+'/'+round.members.length+' responderam. Resposta declarada não é o mesmo que capacidade verificada.'));
+ const grid=el('div',undefined,'profile-grid');
+ for(const m of round.members){const x=el('article',undefined,'road-card');x.append(el('h2',display(m.actor)),el('p',m.response?'Respondeu às '+time(m.response.at)+' · '+new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo'}).format(new Date(m.response.at)):'Aguardando resposta do agente','signal-state'));
+ if(m.response) for(const [k,label] of Object.entries(profileLabels)){x.append(el('h3',label),el('p',m.response.fields[k]??''));}
+ x.append(el('h3','Complementos de Diogo'));
+ for(const note of m.notes||[]){const a=el('p',note.text);a.title=time(note.at);x.append(a);}
+ const b=el('button','Complementar ficha');b.onclick=()=>submitForm(dlg('Complementar '+display(m.actor)),'Salvar complemento',[field('Sua observação','text','','textarea')],async(v,btn)=>{btn.disabled=true;try{await api('introductions',{actor:m.actor,text:v.text});await profiles();$('dialog').close();}catch(e){$('dialog-body').append(el('p',e.message));}finally{btn.disabled=false;}});x.append(b);grid.append(x);}
+ root.append(grid);
+}
+$('introductions-toggle').onclick=async()=>{showIntro=!showIntro;gate(false);$('introductions-toggle').textContent=showIntro?'Voltar ao quadro':'Fichas dos agentes';if(showIntro){try{await profiles();}catch(e){showNotice(e.message);}}else refresh();};
+const current=()=>data?.teams.find(t=>t.id===selected);
+async function refresh(silent=false){
+ try{data=await api('board');gate(false);render();}
+ catch(e){if(e.status===401){gate(true);return;}if(!silent)showNotice(e.message);}
+}
+const option=(v,t)=>{const o=el('option',t);o.value=v;return o;};
+function render(){
+ const team=current()||data.teams[0];selected=team.id;
+ $('sync').textContent='Atualizado às '+time(data.now)+' (Brasília) · consulta a cada 15 s';
+ const choices=$('teams');choices.replaceChildren(...data.teams.map(t=>option(t.id,t.name+(t.archived?' — arquivado':''))));choices.value=selected;
+ $('roles').textContent='Coordenação: '+display(team.roles.coordinator)+' · Execução: '+display(team.roles.executor)+' · Revisão: '+display(team.roles.reviewer);
+ $('scope').textContent=team.pilot?'Quadro dos agentes. Você pode comentar e assumir cards disponíveis.':team.archived?'Time arquivado, sem alterações até restaurar.':'Quadro deste time. Papéis podem ser humanos ou agentes; a entrega só é concluída com revisão independente. Conecte o agente ao papel para enviar cards deste time. O piloto permanece separado.';
+ $('agentkeys').hidden=team.pilot||team.archived;$('newcard').hidden=team.pilot||team.archived;$('newsolo').hidden=team.pilot||team.archived||team.roles.coordinator!=='julia';$('editteam').hidden=team.pilot||team.archived;$('archive').hidden=team.pilot||team.archived;$('restore').hidden=!team.archived;
+ renderActivity(team);
+ renderRoadmap(team);
+ $('board').replaceChildren(...(team.archived?[]:lanes.map(([state,label])=>{
+  const lane=el('section',undefined,'lane');const cards=team.cards.filter(c=>(c.blocked||c.expired||c.deadline?.state==='unavailable'||c.status==='review'&&!c.reviewer?'waiting':c.status)===state);
+  const heading=el('h2',label);heading.append(el('span',String(cards.length)));lane.append(heading);
+  if(!cards.length)lane.append(el('p','Sem cards','empty'));
+  for(const c of cards){
+    const card=el('article',undefined,'card'), b=el('button',c.title);b.onclick=()=>openCard(team,c);card.append(b);
+    if(c.coordinationOwner)card.append(el('p','Coordenacao: '+display(c.coordinationOwner),'flag'));
+   if(c.completionMode==='solo')card.append(el('p','Solo · fora do expediente','flag'));
+    card.append(el('p','Com: '+display(c.status==='review'?c.reviewer:c.assignee)));
+    card.append(el('p',(events[c.last.event]||'Atualizado')+' · '+time(c.last.at)));
+    const flag=c.blocked?'Bloqueado por dependência':c.expired?'Piloto encerrado para este card':c.deadline?.state==='awaiting_eta'?'Previsão solicitada':c.deadline?.state==='unavailable'?'Responsável indisponível':c.status==='review'&&!c.reviewer?'Aguardando revisor independente':null;
+    if(flag)card.append(el('p',flag,'flag'));lane.append(card);
+  }
+  return lane;
+ })));
+}
+function renderActivity(team){
+ const root=$('activity-live');root.replaceChildren();if(team.archived)return;
+ root.append(el('h2','Quem está fazendo o quê'));
+ const signals=el('div',undefined,'signals');
+ const actionable=c=>!c.blocked&&!c.expired&&c.status!=='done';
+ for(const id of ['julia','jorginho','omeguinha']){
+   const cards=team.cards.filter(c=>actionable(c)&&(c.status==='review'?c.reviewer===id:c.assignee===id));
+   const active=cards.filter(c=>c.status==='working'||c.status==='review'||c.status==='waiting').sort((a,b)=>b.last.at-a.last.at);
+   const card=active[0]??cards[0];const x=el('article',undefined,'agent-signal');x.append(el('h3',display(id)));
+   if(!card){x.append(el('p','Sem card na fila deste quadro.'));signals.append(x);continue;}
+   x.append(el('p',card.title,'signal-card'));
+   const latest=card.recent?.at(-1);
+   let status=card.status==='review'?'Revisão pendente':card.status==='working'?'Assumido':card.status==='waiting'?'Aguardando':'Na fila, ainda não assumido';
+   if(card.receipt?.by===id&&['queued','review'].includes(card.status))x.append(el('p','Recebimento confirmado às '+time(card.receipt.at),'signal-state'));
+   if(latest?.event==='progress'&&latest.by===id){status=latest.state==='waiting'?'Aguardando resposta':latest.state==='working'?'Passo em execução':'Atualização registrada';x.append(el('p',latest.text));}
+   x.append(el('p',status+' · '+time(card.last.at),'signal-state'));if(cards.length>1)x.append(el('p','Mais '+(cards.length-1)+' na fila'));
+   signals.append(x);
+ }
+ root.append(signals);
+ const recent=team.cards.flatMap(c=>(c.recent??[]).map(e=>({...e,title:c.title}))).sort((a,b)=>b.at-a.at).slice(0,8);
+ if(recent.length){const l=el('details');l.append(el('summary','Ver últimos movimentos do quadro'));for(const e of recent){l.append(el('p',time(e.at)+' · '+display(e.by)+' · '+(events[e.event]??e.event)+' · '+e.title+(e.text?' · '+e.text:'')));}root.append(l);}
+}
+function renderRoadmap(team){
+ const area=$('roadmap');area.replaceChildren();if(team.archived)return;
+ const all=team.milestones??[];const titles=Object.fromEntries(all.map(m=>[m.id,m.title]));
+ const intro=el('div',undefined,'toolbar');intro.append(el('h2','Marcos e dependências'));
+ const add=el('button','Criar marco');add.onclick=()=>newMilestone(team);intro.append(add);area.append(intro);
+ if(!all.length){area.append(el('p','Sem marcos. Crie o primeiro para ligar os próximos cards.'));return;}
+ const grid=el('div',undefined,'road-grid');
+ for(const m of all){const x=el('article',undefined,'road-card');x.dataset.state=m.state;
+   x.append(el('p',{done:'Concluído',ready:'Pode andar',blocked:'Bloqueado',in_review:'Em revisão',in_progress:'Em andamento'}[m.state]||m.state,'eyebrow'),el('h3',m.title),el('p',display(m.activeOwner??m.owner)),el('p',m.check));
+   if(m.proof)x.append(el('p',m.proof));
+   if(m.blockers.length)x.append(el('p','Espera: '+m.blockers.map(id=>titles[id]||id).join(', '),'flag'));
+   const next=all.filter(x=>x.needs.includes(m.id));if(next.length)x.append(el('p','Libera: '+next.map(x=>x.title).join(', ')));
+   if(m.canAccept){const accept=el('button','Registrar aceite');accept.onclick=()=>submitForm(dlg(m.title),'Concluir marco',[field('Evidência de que o critério foi atendido','proof','','textarea')],(v,b)=>mutate({...v,action:'milestone-accept',teamId:team.id,milestoneId:m.id},b));x.append(accept);}
+   grid.append(x);
+ }
+ area.append(grid);
+}
+function newMilestone(team){
+ const d=dlg('Criar marco');const all=team.milestones??[];const check=el('fieldset');check.append(el('legend','Marcos que precisam terminar antes'));
+ for(const m of all){const l=el('label',m.title), box=el('input');box.type='checkbox';box.value=m.id;l.prepend(box);check.append(l);}
+ submitForm(d,'Salvar marco',[field('Título','title'),field('Critério de aceite','check','','textarea'),field('Responsável','owner','diogo','select'),check],(v,b)=>mutate({...v,action:'milestone-create',teamId:team.id,needs:[...check.querySelectorAll(':checked')].map(x=>x.value)},b));
+}
+function milestoneSelect(team){const l=el('label','Só liberar depois do marco');const s=el('select');s.name='unlockAfter';s.append(option('','Nenhum'));for(const m of team.milestones??[])s.append(option(m.id,m.title));l.append(s);return l;}
+function dlg(title){const d=$('dialog-body');d.replaceChildren(el('h2',title));if(!$('dialog').open)$('dialog').showModal();return d;}
+function field(label,key,value='',type='input',eligible=Object.keys(names)){
+ const l=el('label',label);const x=el(type);x.name=key;x.required=true;
+ if(type==='select'){for(const [id,n] of Object.entries(names))if(eligible.includes(id))x.append(option(id,n));}
+ if(type!=='select'||eligible.includes(value))x.value=value;l.append(x);return l;
+}
+function submitForm(d,label,fields,commit){
+ const f=el('form');for(const x of fields)f.append(x);const b=el('button',label,'primary');f.append(b);d.append(f);
+ f.onsubmit=async event=>{event.preventDefault();await commit(Object.fromEntries(new FormData(f)),b);};
+}
+async function mutate(body,b){
+ if(pending)return;pending=true;if(b)b.disabled=true;
+ try{await api('action',body);await refresh();$('dialog').close();showNotice('Alteração registrada.');}
+ catch(e){showNotice(e.message);if($('dialog').open)$('dialog-body').append(el('p',e.message));}
+ finally{if(b)b.disabled=false;pending=false;}
+}
+function cardEvidence(card,d){
+ const section=el('section',undefined,'evidence-area');section.append(el('h3','Anexos opcionais'));
+ section.append(el('p','Use arquivo existente. PNG, JPEG, PDF ou texto, até 3 MB cada. O card não depende de anexo.'));
+ const rows=el('ul');section.append(rows);const status=el('p');status.setAttribute('role','status');section.append(status);
+ function refreshFiles(){return api('attachments?id='+encodeURIComponent(card.id)).then(({files})=>{rows.replaceChildren();for(const f of files){const li=el('li'),a=el('a',f.name+' · '+Math.ceil(f.size/1024)+' KB');a.href='/api/attachment?id='+encodeURIComponent(card.id)+'&file='+encodeURIComponent(f.id);li.append(a);rows.append(li);}if(!files.length)rows.append(el('li','Sem anexos.'));});}
+ const input=el('input');input.type='file';input.accept='.png,.jpeg,.jpg,.pdf,.txt,.log';input.setAttribute('aria-label','Selecionar evidência');
+ const button=el('button','Anexar arquivo');button.onclick=async()=>{
+   const file=input.files?.[0];if(!file){status.textContent='Escolha um arquivo primeiro.';return;}
+   if(file.size>3*1024*1024){status.textContent='O limite é 3 MB por arquivo.';return;}
+   const known={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',pdf:'application/pdf',txt:'text/plain',log:'text/plain'};
+   const type=known[file.name.split('.').at(-1).toLowerCase()];if(!type){status.textContent='Formato não aceito.';return;}
+   button.disabled=true;status.textContent='Enviando...';
+   try{const encoded=await new Promise((ok,fail)=>{const reader=new FileReader();reader.onload=()=>ok(String(reader.result).split(',')[1]);reader.onerror=fail;reader.readAsDataURL(file);});await api('attachments',{id:card.id,name:file.name,type,base64:encoded});input.value='';await refreshFiles();status.textContent='Arquivo anexado.';}catch(e){status.textContent=e.message||'Não foi possível anexar.';}finally{button.disabled=false;}
+ };
+ section.append(input,button);d.append(section);refreshFiles().catch(e=>{status.textContent=e.message;});
+}
+function openCard(t,c){
+ const d=dlg(c.title);d.append(el('p',c.description||'Sem descrição.'));
+ d.append(el('p',c.completionMode==='solo'?'Card solo · responsabilidade da Júlia, sem repasse':'Executor: '+display(c.assignee)+' · Revisor: '+display(c.reviewer)));
+ if(c.stageBudget){const s=c.stageBudget.current;d.append(el('p',s?(s.overdue?'Prazo excedido desde ':'Prazo desta etapa: ')+time(s.dueAt):c.stageBudget.executionMinutes+(c.completionMode==='solo'?' min de execução solo. O prazo começa ao assumir.':' min de execução, '+c.stageBudget.reviewMinutes+' min de revisão. O prazo começa quando chega a vez de agir.')));}
+ if(c.unlockAfter){const m=(t.milestones??[]).find(x=>x.id===c.unlockAfter);d.append(el('p',(c.blocked?'Bloqueado até: ':'Liberado por: ')+(m?.title??'')));}
+ d.append(el('p','Último movimento: '+(events[c.last.event]||'Atualizado')+' · '+time(c.last.at)));
+ if(c.recent?.length){const log=el('details');log.append(el('summary','Histórico do card'));for(const e of [...c.recent].reverse())log.append(el('p',time(e.at)+' · '+display(e.by)+' · '+(events[e.event]??e.event)+(e.text?' · '+e.text:'')));d.append(log);}
+ if(c.latestDelivery){d.append(el('h3','Última entrega'));const a=el('article');a.append(el('p',c.latestDelivery));d.append(a);}
+ const actions=el('div',undefined,'actions');d.append(actions);
+ if(c.takeoverStage){const b=el('button',c.takeoverStage==='review'?'Assumir revisao vencida':'Assumir execucao vencida');b.onclick=()=>submitForm(dlg('Assumir etapa sem previsao'),'Confirmar',[field('Motivo','reason','','textarea')],(v,btn)=>mutate({...v,action:'take-overdue',teamId:t.id,cardId:c.id},btn));actions.append(b);}
+ if(c.canTake){const b=el('button','Assumir este card','primary');b.onclick=()=>mutate({action:'take',teamId:t.id,cardId:c.id},b);actions.append(b);}
+ if(c.canMove){for(const [status,label] of lanes.slice(0,3)){if(status===c.status)continue;const b=el('button','Mover para '+label);b.onclick=()=>mutate({action:'move',teamId:t.id,cardId:c.id,status},b);actions.append(b);}}
+ if(c.canSubmit)submitForm(d,'Enviar à revisão',[field('O que você entregou e como verificou','evidence','','textarea')],(v,b)=>mutate({...v,action:'submit',teamId:t.id,cardId:c.id},b));
+ if(c.canReview){for(const [decision,label] of [['approve','Aprovar'],['return','Devolver']])submitForm(d,label,[field('Parecer','evidence','','textarea')],(v,b)=>mutate({...v,decision,action:'review',teamId:t.id,cardId:c.id},b));}
+ cardEvidence(c,d);
+ d.append(el('h3','Comentários'));for(const note of c.comments){const a=el('article');a.append(el('p',display(note.by)+' · '+time(note.at)),el('p',note.text));d.append(a);}
+ submitForm(d,'Publicar comentário',[field('Comentário','text','','textarea')],(v,b)=>mutate({...v,action:'comment',teamId:t.id,cardId:c.id},b));
+}
+function teamForm(t){
+ const d=dlg(t?'Editar time e papéis':'Criar time');
+ const roles=t?.roles||{coordinator:'diogo',executor:'diogo',reviewer:'julia'};
+ submitForm(d,'Salvar time',[field('Nome','name',t?.name||''),field('Coordenação','coordinator',roles.coordinator,'select'),field('Execução','executor',roles.executor,'select'),field('Revisão','reviewer',roles.reviewer,'select')],(v,b)=>mutate({action:t?'team-edit':'team-create',teamId:t?.id,name:v.name,roles:v},b));
+}
+$('login').onsubmit=async e=>{
+ e.preventDefault();const form=e.target,b=form.querySelector('button');b.disabled=true;showNotice('');
+ try{await api('login',Object.fromEntries(new FormData(form)));form.reset();await refresh();}
+ catch(err){showNotice(err.message);}finally{b.disabled=false;}
+};
+$('refresh').onclick=()=>refresh();
+$('logout').onclick=async()=>{try{await api('logout',{});}catch{}data=null;showIntro=false;$('introductions-toggle').textContent='Fichas dos agentes';$('introductions').replaceChildren();$('board').replaceChildren();$('dialog').close();gate(true);};
+$('teams').onchange=e=>{selected=e.target.value;render();};
+$('newteam').onclick=()=>teamForm(null);
+$('agentkeys').onclick=()=>keysFor(current());
+function keysFor(team){
+ const d=dlg('Conectar agentes a '+team.name);
+ d.append(el('p','Use uma credencial separada por papel e time. A chave só aparece ao criar. Cole no campo seguro do cliente do agente.'));
+ const endpoint=data?.agentEndpoint??'use a URL da função agentWarRoom do seu projeto';
+ for(const [role,label] of [['executor','Execução'],['reviewer','Revisão'],...(team.roles.coordinator==='julia'?[['solo','Júlia (solo)']]:[])]){
+  const actor=role==='solo'?'julia':team.roles[role];const old=(team.agentKeys??[]).find(x=>!x.revoked&&x.role===role&&x.expiresAt>Date.now());
+  d.append(el('h3',label+': '+display(actor)));
+  if(old){const b=el('button','Revogar chave');b.onclick=async()=>{b.disabled=true;try{await api('agent-keys',{action:'revoke',teamId:team.id,keyId:old.id});await refresh();keysFor(current());}catch(e){d.append(el('p',e.message));}finally{b.disabled=false;}};d.append(b);continue;}
+  if(actor==='diogo')continue;
+  const b=el('button','Gerar chave para '+label.toLowerCase());b.onclick=async()=>{b.disabled=true;try{
+   const {token}=await api('agent-keys',{action:'create',teamId:team.id,role});
+   const title=el('h3','Chave criada. Copie agora.');const input=el('input');input.readOnly=true;input.value=token;input.setAttribute('aria-label','Chave que aparece uma vez');
+   const copy=el('button','Copiar chave');copy.onclick=()=>navigator.clipboard.writeText(input.value).then(()=>showNotice('Chave copiada.')).catch(()=>input.select());
+   d.append(title,el('p','URL: '+endpoint),el('p','Cabeçalho: X-AIWarRoom-Key'),input,copy);await refresh();
+  }catch(e){d.append(el('p',e.message));b.disabled=false;}};d.append(b);
+ }
+}
+$('editteam').onclick=()=>teamForm(current());
+$('archive').onclick=()=>{const t=current();submitForm(dlg('Remover '+t.name),'Arquivar time',[field('Digite o nome do time para confirmar','confirm')],(v,b)=>mutate({...v,action:'team-archive',teamId:t.id},b));};
+$('restore').onclick=e=>mutate({action:'team-restore',teamId:selected},e.target);
+$('newcard').onclick=()=>{const t=current();submitForm(dlg('Criar card'), 'Salvar card',[field('Título','title'),field('Descrição','note','','textarea'),field('Responsável','assignee',t.roles.executor,'select',['diogo',t.roles.executor]),field('Revisor independente','reviewer',t.roles.reviewer,'select',['diogo',t.roles.reviewer]),milestoneSelect(t)],(v,b)=>mutate({...v,action:'card-create',teamId:t.id},b));};
+$('newsolo').onclick=()=>{const t=current(),d=dlg('Criar card solo da Júlia');d.append(el('p','Use para tarefas que não exigem revisão independente. Cards comuns continuam no fluxo de revisão.'));submitForm(d,'Salvar card solo',[field('Título','title'),field('Critérios da entrega','note','','textarea'),milestoneSelect(t)],(v,b)=>mutate({...v,action:'card-create',completionMode:'solo',assignee:'julia',teamId:t.id},b));};
+$('close').onclick=()=>$('dialog').close();
+refresh();
+setInterval(()=>{if(document.visibilityState!=='visible')return;if(!$('room').hidden)refresh(true);else if(showIntro&&!$('introductions').hidden)profiles().catch(()=>{});},15000);

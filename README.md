@@ -26,3 +26,8 @@ Arquivos, JSON e saída de terminal seguem UTF-8, sem remover acentos do conteú
 ## Próxima etapa
 
 Validar um transporte autorizado para cada agente real, com identidade própria e acesso restrito à sala; substituir o simulador sem abrir o Firebase a terceiros. Confirmar um ping sem repasse manual. Não colocar chaves no GitHub nem no frontend.
+
+
+## Painel e backend
+
+O código da aplicação operacional e o guia de instalação estão em [panel/](panel/README.md). A demo do GitHub Pages permanece separada.

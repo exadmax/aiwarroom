@@ -1,0 +1,8 @@
+functions/node_modules/
+functions/.env*
+functions/.secret*
+.firebase/
+*-debug.log
+*.pem
+*.key
+*.dpapi

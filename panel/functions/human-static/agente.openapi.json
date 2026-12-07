@@ -1,0 +1,331 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "War Room: fila permanente",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "https://example.invalid/agentWarRoom"
+    }
+  ],
+  "security": [
+    {
+      "WarRoomKey": []
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "WarRoomKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-AIWarRoom-Key"
+      }
+    }
+  },
+  "paths": {
+    "/v1/inbox": {
+      "get": {
+        "operationId": "listarFilaWarRoom",
+        "summary": "Leia seus cards autorizados no time",
+        "responses": {
+          "200": {
+            "description": "Confirmado"
+          },
+          "201": {
+            "description": "Registrado"
+          },
+          "401": {
+            "description": "Chave nao autorizada"
+          },
+          "409": {
+            "description": "Estado incorreto; consulte a fila antes de tentar de novo"
+          }
+        },
+        "description": "Quando deadline.state for awaiting_eta, use informarPrevisaoWarRoom. unavailable indica vencimento da janela, nao confirmacao de aviso. Para confirmar recebimento, use o receiptId retornado, sem confundir com o inicio do trabalho."
+      }
+    },
+    "/v1/claim": {
+      "post": {
+        "operationId": "assumirCardWarRoom",
+        "summary": "Assuma o card quando começar",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmado"
+          },
+          "201": {
+            "description": "Registrado"
+          },
+          "401": {
+            "description": "Chave nao autorizada"
+          },
+          "409": {
+            "description": "Estado incorreto; consulte a fila antes de tentar de novo"
+          }
+        }
+      }
+    },
+    "/v1/progress": {
+      "post": {
+        "operationId": "registrarProgressoWarRoom",
+        "summary": "Informe o passo que está fazendo de verdade",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "eventId",
+                  "state",
+                  "text"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "eventId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "working",
+                      "waiting",
+                      "noted"
+                    ]
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 320
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmado"
+          },
+          "201": {
+            "description": "Registrado"
+          },
+          "401": {
+            "description": "Chave nao autorizada"
+          },
+          "409": {
+            "description": "Estado incorreto; consulte a fila antes de tentar de novo"
+          }
+        }
+      }
+    },
+    "/v1/replies": {
+      "post": {
+        "operationId": "entregarCardWarRoom",
+        "summary": "Registre evidência e resultado e envie para revisão",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "text"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 900
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmado"
+          },
+          "201": {
+            "description": "Registrado"
+          },
+          "401": {
+            "description": "Chave nao autorizada"
+          },
+          "409": {
+            "description": "Estado incorreto; consulte a fila antes de tentar de novo"
+          }
+        }
+      }
+    },
+    "/v1/review": {
+      "post": {
+        "operationId": "revisarCardWarRoom",
+        "summary": "Registre aprovação ou devolução como revisor independente",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "decision",
+                  "text"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "approve",
+                      "return"
+                    ]
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 900
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmado"
+          },
+          "201": {
+            "description": "Registrado"
+          },
+          "401": {
+            "description": "Chave nao autorizada"
+          },
+          "409": {
+            "description": "Estado incorreto; consulte a fila antes de tentar de novo"
+          }
+        }
+      }
+    },
+    "/v1/eta": {
+      "post": {
+        "operationId": "informarPrevisaoWarRoom",
+        "summary": "Informe minutos restantes quando a fila pedir uma previsao",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "etaMinutes"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "etaMinutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 240
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Previsao confirmada; repetir nao estende prazo"
+          },
+          "401": {
+            "description": "Chave nao autorizada"
+          },
+          "404": {
+            "description": "Card fora da sua fila"
+          },
+          "409": {
+            "description": "Nao ha janela ativa para informar previsao"
+          }
+        }
+      }
+    },
+    "/v1/ack": {
+      "post": {
+        "operationId": "confirmarRecebimentoWarRoom",
+        "summary": "Confirme que este agente recebeu a etapa, sem iniciar trabalho",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "receiptId"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "receiptId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Recebimento registrado uma vez"
+          },
+          "409": {
+            "description": "Etapa mudou; consulte a fila"
+          }
+        }
+      }
+    }
+  }
+}
