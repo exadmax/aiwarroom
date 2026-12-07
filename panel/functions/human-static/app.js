@@ -164,7 +164,7 @@ function cardEvidence(card,d){
 function openCard(t,c){
  const d=dlg(c.title);d.append(el('p',c.description||'Sem descrição.'));
  d.append(el('p',c.completionMode==='solo'?'Card solo · responsabilidade da Júlia, sem repasse':'Executor: '+display(c.assignee)+' · Revisor: '+display(c.reviewer)));
- if(c.stageBudget){const s=c.stageBudget.current;d.append(el('p',s?(s.overdue?'Prazo excedido desde ':'Prazo desta etapa: ')+time(s.dueAt):c.stageBudget.executionMinutes+(c.completionMode==='solo'?' min de execução solo. O prazo começa ao assumir.':' min de execução, '+c.stageBudget.reviewMinutes+' min de revisão. O prazo começa quando chega a vez de agir.')));}
+ if(c.stageBudget){const s=c.stageBudget.current;d.append(el('p',s?(s.paused?'Prazo pausado enquanto aguarda conex\u00e3o':(s.overdue?'Prazo excedido desde ':'Prazo desta etapa: ')+time(s.dueAt)):c.stageBudget.executionMinutes+(c.completionMode==='solo'?' min de execução solo. O prazo começa ao assumir.':' min de execução, '+c.stageBudget.reviewMinutes+' min de revisão. O prazo começa quando chega a vez de agir.')));}
  if(c.unlockAfter){const m=(t.milestones??[]).find(x=>x.id===c.unlockAfter);d.append(el('p',(c.blocked?'Bloqueado até: ':'Liberado por: ')+(m?.title??'')));}
  d.append(el('p','Último movimento: '+(events[c.last.event]||'Atualizado')+' · '+time(c.last.at)));
  if(c.recent?.length){const log=el('details');log.append(el('summary','Histórico do card'));for(const e of [...c.recent].reverse())log.append(el('p',time(e.at)+' · '+display(e.by)+' · '+(events[e.event]??e.event)+(e.text?' · '+e.text:'')));d.append(log);}

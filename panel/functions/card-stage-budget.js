@@ -16,14 +16,29 @@ function complete(c,at){
  if(c.stageClock)c.lastStageClock={...c.stageClock,endedAt:at};
  delete c.stageClock;
 }
+const paused=clock=>Number.isFinite(clock?.connectionPausedAt);
+function trackConnection(c,actor,state,reason,at){
+ const clock=c.stageClock;
+ if(!clock||clock.actor!==actor||!['working','waiting'].includes(state))return;
+ if(state==='waiting'&&reason==='connection'){
+  if(!paused(clock))clock.connectionPausedAt=at;
+  return;
+ }
+ if(paused(clock)){
+  const elapsed=Math.max(0,at-clock.connectionPausedAt);
+  clock.dueAt+=elapsed;
+  clock.connectionPausedTotalMs=(clock.connectionPausedTotalMs??0)+elapsed;
+  delete clock.connectionPausedAt;
+ }
+}
 function stageView(c,at){
  if(!cfg(c))return null;
- return {...cfg(c),current:c.stageClock?{...c.stageClock,overdue:c.stageClock.dueAt<=at}:null};
+ return {...cfg(c),current:c.stageClock?{...c.stageClock,paused:paused(c.stageClock),overdue:!paused(c.stageClock)&&c.stageClock.dueAt<=at}:null};
 }
 const ETA_GRACE=10*60000;
 function etaStatus(c,at){
  const clock=c.stageClock;
- if(!clock||clock.dueAt>at||!['working','review'].includes(c.status))return null;
+ if(!clock||paused(clock)||clock.dueAt>at||!['working','review'].includes(c.status))return null;
  const responseBy=clock.dueAt+ETA_GRACE;
  return {owner:clock.actor,dueAt:clock.dueAt,responseBy,state:at>=responseBy?'unavailable':'awaiting_eta'};
 }
@@ -39,4 +54,4 @@ function submitEta(c,actor,minutes,at){
  c.history=[...(c.history??[]),{by:actor,at,event:'eta_received',text:String(minutes)}].slice(-30);
  return [200,{dueAt},true];
 }
-module.exports={configure,start,complete,stageView,etaStatus,submitEta};
+module.exports={configure,start,complete,stageView,trackConnection,etaStatus,submitEta};
