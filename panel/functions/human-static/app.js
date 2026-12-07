@@ -148,7 +148,7 @@ function openCard(t,c){
  const flow=c.timeline;
  if(flow){
   if(flow.responsible)d.append(el('p','Responsável pela etapa: '+display(flow.responsible)));
-  const reasons={dependency:'Aguardando dependência',expired:'Piloto encerrado',unavailable:'Responsável indisponível',person:'Aguardando previsão do responsável',reviewer:'Aguardando revisor',unspecified:'Aguardando: motivo não registrado'};
+  const reasons={blocked_person:'Aguardando uma pessoa',connection:'Aguardando conex\u00e3o',dependency:'Aguardando dependência',expired:'Piloto encerrado',unavailable:'Responsável indisponível',person:'Aguardando previsão do responsável',reviewer:'Aguardando revisor',unspecified:'Aguardando: motivo não registrado'};
   if(flow.waiting)d.append(el('p',reasons[flow.waiting],'flag'));
   const list=el('ol'),box=el('details');box.append(el('summary','Linha do tempo do card'));
   if(!flow.history.some(e=>e.event==='delivery_attempted'))box.append(el('p','Nenhuma tentativa de aviso no histórico disponível.'));

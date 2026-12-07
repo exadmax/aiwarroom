@@ -107,6 +107,11 @@
                     "type": "string",
                     "format": "uuid"
                   },
+                  "waitReason": {
+                    "type": "string",
+                    "enum": ["person", "connection"],
+                    "description": "Optional; only valid when state is waiting."
+                  },
                   "eventId": {
                     "type": "string",
                     "format": "uuid"
