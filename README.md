@@ -19,6 +19,10 @@ Requer Flutter, Node 22, Java compatível com o emulador e Firebase CLI. Use doi
 
 `npm --prefix functions test` verifica ordem, deduplicação, isolamento por execução e parada. O Firestore aceita leitura só do dono da sala; o cliente não escreve diretamente.
 
+## Fluxo de cards
+
+A consulta periódica da fila e a regra de push antes da entrega estão em [WORKFLOW.md](WORKFLOW.md).
+
 ## Codificação de texto
 
 Arquivos, JSON e saída de terminal seguem UTF-8, sem remover acentos do conteúdo em português. Veja [UTF-8.md](UTF-8.md). O teste de ida e volta em `functions/utf8.test.js` roda com `npm --prefix functions test`.
