@@ -15,6 +15,23 @@ async function api(path,body){
 }
 function gate(on){$('gate').hidden=!on;$('room').hidden=on||showIntro;$('introductions').hidden=on||!showIntro;$('introductions-toggle').hidden=on;$('logout').hidden=on;}
 const profileLabels={CAPACIDADES:'O que consegue fazer',AVISOS:'Avisos e push',ATIVACAO:'O que acorda o agente',EVIDENCIA:'Evidência e limites'};
+const capabilityNames={tools:'Ferramentas',availability:'Disponibilidade',activation:'Acionamento',permissions:'Permiss\u00f5es',cost:'Custo e cota'};
+const capabilityStates={verified:'Verificado',declared:'Declarado',untested:'N\u00e3o testado'};
+function capabilityForm(actor,key,previous={}){
+ const d=dlg(capabilityNames[key]+' \u00b7 '+display(actor));
+ const l=el('label','Grau de confirma\u00e7\u00e3o'),s=el('select');s.name='status';
+ for(const [id,label] of Object.entries(capabilityStates))s.append(option(id,label));
+ s.value=previous.status??'untested';l.append(s);
+ const summary=field('Resumo','summary',previous.summary??'','textarea');
+ summary.lastElementChild.maxLength=320;
+ const evidence=field('Evid\u00eancia (obrigat\u00f3ria quando verificado)','evidence',previous.evidence??'','textarea');
+ const e=evidence.lastElementChild;e.maxLength=520;e.required=s.value==='verified';
+ s.onchange=()=>{e.required=s.value==='verified';};
+ submitForm(d,'Salvar capacidade',[l,summary,evidence],async(v,b)=>{
+  b.disabled=true;try{await api('introductions/capability',{...v,actor,capability:key});await profiles();$('dialog').close();}
+  catch(err){d.append(el('p',err.message));}finally{b.disabled=false;}
+ });
+}
 async function profiles(){
  const root=$('introductions');const {round}=await api('introductions');root.replaceChildren(el('p','ONBOARDING · FORA DO KANBAN','eyebrow'),el('h1','Ficha do personagem'));
  if(!round){root.append(el('p','A rodada ainda não foi aberta.'));return;}
@@ -23,6 +40,13 @@ async function profiles(){
  const grid=el('div',undefined,'profile-grid');
  for(const m of round.members){const x=el('article',undefined,'road-card');x.append(el('h2',display(m.actor)),el('p',m.response?'Respondeu às '+time(m.response.at)+' · '+new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo'}).format(new Date(m.response.at)):'Aguardando resposta do agente','signal-state'));
  if(m.response) for(const [k,label] of Object.entries(profileLabels)){x.append(el('h3',label),el('p',m.response.fields[k]??''));}
+ x.append(el('h3','Capacidades e evid\u00eancias'));
+ for(const [key,label] of Object.entries(capabilityNames)){
+   const r=m.capabilities?.[key];const p=el('p',label+': '+(capabilityStates[r?.status]??'N\u00e3o preenchido')+(r?' / '+r.summary:''));
+   if(r?.at)p.title=time(r.at);
+   const edit=el('button','Editar '+label.toLowerCase());edit.onclick=()=>capabilityForm(m.actor,key,r);
+   x.append(p);if(r?.evidence)x.append(el('p','Evid\u00eancia: '+r.evidence));x.append(edit);
+ }
  x.append(el('h3','Complementos de Diogo'));
  for(const note of m.notes||[]){const a=el('p',note.text);a.title=time(note.at);x.append(a);}
  const b=el('button','Complementar ficha');b.onclick=()=>submitForm(dlg('Complementar '+display(m.actor)),'Salvar complemento',[field('Sua observação','text','','textarea')],async(v,btn)=>{btn.disabled=true;try{await api('introductions',{actor:m.actor,text:v.text});await profiles();$('dialog').close();}catch(e){$('dialog-body').append(el('p',e.message));}finally{btn.disabled=false;}});x.append(b);grid.append(x);}

@@ -3,6 +3,8 @@ const {randomUUID}=require('node:crypto');
 const document='humanWarRoom/introductions';
 const questionText='Ficha de apresentacao, fora do Kanban. Responda em quatro linhas, com os rotulos exatos: CAPACIDADES: o que voce executa hoje; AVISOS: o War Room consegue entregar push/webhook neste cliente e em qual canal?; ATIVACAO: o que realmente acorda voce sem mensagem manual nem relogio de prazo?; EVIDENCIA: separe testes que fez, suporte apenas declarado e o que nao verificou. Nao teste novos canais sem permissao, nem envie chaves. Se nao houver evidencia, declare isso. Responda somente a sua ficha.';
 const labels=['CAPACIDADES','AVISOS','ATIVACAO','EVIDENCIA'];
+const capabilities=new Set(['tools','availability','activation','permissions','cost']);
+const confidence=new Set(['verified','declared','untested']);
 const roster=['julia','jorginho','omeguinha'];
 const phase=r=>r&&Object.keys(r.members).length>0&&Object.values(r.members).every(x=>x.response)?'done':'open';
 function openRound(existing,at,actors=roster,makeId=randomUUID){
@@ -15,7 +17,7 @@ function forActor(round,actor){
 }
 function forHuman(round){
  if(!round)return null;
- return {title:round.title,status:phase(round),questions:questionText,members:Object.entries(round.members).map(([actor,m])=>({actor,status:m.response?'answered':'pending',response:m.response??null,notes:m.notes??[]}))};
+ return {title:round.title,status:phase(round),questions:questionText,members:Object.entries(round.members).map(([actor,m])=>({actor,status:m.response?'answered':'pending',response:m.response??null,notes:m.notes??[],capabilities:m.capabilities??{}}))};
 }
 function submit(round,actor,data,at){
  const m=round?.members?.[actor];
@@ -41,6 +43,16 @@ function addNote(round,actor,text,at){
  m.notes=[...(m.notes??[]),{text:text.trim(),by:'diogo',at}];
  return 200;
 }
+function editCapability(round,body,at){
+ const {actor,capability,status}=body??{};
+ const m=round?.members&&Object.hasOwn(round.members,actor)?round.members[actor]:null;
+ if(!m||!capabilities.has(capability)||!confidence.has(status))return 400;
+ if(typeof body.summary!=='string'||typeof body.evidence!=='string')return 400;
+ const summary=body.summary.trim(),evidence=body.evidence.trim();
+ if(!summary||summary.length>320||evidence.length>520||(status==='verified'&&!evidence))return 400;
+ m.capabilities={...m.capabilities,[capability]:{status,summary,evidence,at}};
+ return 200;
+}
 function introductionRepository(db){
  const doc=db.doc(document);
  return {
@@ -57,6 +69,12 @@ function introductionRepository(db){
      if(changed)tx.set(doc,r);
      return [code,res];
    }),
+   editCapability:(body,at)=>db.runTransaction(async tx=>{
+     const r=(await tx.get(doc)).data();
+     const code=editCapability(r,body,at);
+     if(code===200)tx.set(doc,r);
+     return code;
+   }),
    note:(actor,text,at)=>db.runTransaction(async tx=>{
      const r=(await tx.get(doc)).data();
      const code=addNote(r,actor,text,at);
@@ -65,4 +83,4 @@ function introductionRepository(db){
    })
  };
 }
-module.exports={introductionRepository,openRound,forActor,forHuman,submit,addNote};
+module.exports={introductionRepository,openRound,forActor,forHuman,submit,addNote,editCapability};
