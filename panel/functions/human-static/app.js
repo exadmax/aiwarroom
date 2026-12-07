@@ -161,6 +161,35 @@ function cardEvidence(card,d){
  };
  section.append(input,button);d.append(section);refreshFiles().catch(e=>{status.textContent=e.message;});
 }
+const costUnits={credits:'Cr\u00e9ditos',tokens:'Tokens',BRL:'BRL',USD:'USD'};
+const costKinds={unknown:'Desconhecido',estimate:'Estimado',observed:'Observado'};
+function choiceField(label,key,choices){
+ const l=el('label',label),s=el('select');s.name=key;
+ for(const [id,value] of Object.entries(choices))s.append(option(id,value));
+ l.append(s);return l;
+}
+function costForm(team,card){
+ const stage=choiceField('Etapa','stage',card.reviewer?{execute:'Execu\u00e7\u00e3o',review:'Revis\u00e3o'}:{execute:'Execu\u00e7\u00e3o'});
+ const kind=choiceField('Tipo','kind',costKinds),amount=field('Quantidade','amount');
+ const input=amount.lastElementChild;
+ input.type='number';input.min='0';input.step='any';input.disabled=true;input.required=false;
+ kind.lastElementChild.onchange=()=>{input.disabled=kind.lastElementChild.value==='unknown';input.required=!input.disabled;};
+ const reason=field('Fonte ou motivo','evidence','','textarea');reason.lastElementChild.required=false;reason.lastElementChild.maxLength=320;
+ submitForm(dlg('Registrar custo'),'Salvar custo',[stage,choiceField('Unidade','unit',costUnits),kind,amount,reason],(v,b)=>mutate({
+ ...v,actor:v.stage==='execute'?card.assignee:card.reviewer,amount:v.kind==='unknown'?null:Number(v.amount),action:'card-cost',teamId:team.id,cardId:card.id
+ },b));
+}
+function costSection(d,t,c){
+ if(t.pilot)return;
+ const box=el('details');box.append(el('summary','Custo por etapa'));
+ if(!c.costRecords?.some(r=>r.kind==='observed'))box.append(el('p','Custo observado: desconhecido.'));
+ for(const r of c.costRecords??[]){
+  const label=(r.stage==='review'?'Revis\u00e3o':'Execu\u00e7\u00e3o')+' / '+display(r.actor)+' / '+costUnits[r.unit]+' / '+costKinds[r.kind];
+  box.append(el('p',label+(r.amount===null?'':': '+r.amount.toLocaleString('pt-BR'))+(r.evidence?' / '+r.evidence:'')));
+ }
+ if(c.assignee){const b=el('button','Registrar custo');b.onclick=()=>costForm(t,c);box.append(b);}
+ d.append(box);
+}
 function openCard(t,c){
  const d=dlg(c.title);d.append(el('p',c.description||'Sem descrição.'));
  d.append(el('p',c.completionMode==='solo'?'Card solo · responsabilidade da Júlia, sem repasse':'Executor: '+display(c.assignee)+' · Revisor: '+display(c.reviewer)));
@@ -188,6 +217,7 @@ function openCard(t,c){
  if(c.canMove){for(const [status,label] of lanes.slice(0,3)){if(status===c.status)continue;const b=el('button','Mover para '+label);b.onclick=()=>mutate({action:'move',teamId:t.id,cardId:c.id,status},b);actions.append(b);}}
  if(c.canSubmit)submitForm(d,'Enviar à revisão',[field('O que você entregou e como verificou','evidence','','textarea')],(v,b)=>mutate({...v,action:'submit',teamId:t.id,cardId:c.id},b));
  if(c.canReview){for(const [decision,label] of [['approve','Aprovar'],['return','Devolver']])submitForm(d,label,[field('Parecer','evidence','','textarea')],(v,b)=>mutate({...v,decision,action:'review',teamId:t.id,cardId:c.id},b));}
+ costSection(d,t,c);
  cardEvidence(c,d);
  d.append(el('h3','Comentários'));for(const note of c.comments){const a=el('article');a.append(el('p',display(note.by)+' · '+time(note.at)),el('p',note.text));d.append(a);}
  submitForm(d,'Publicar comentário',[field('Comentário','text','','textarea')],(v,b)=>mutate({...v,action:'comment',teamId:t.id,cardId:c.id},b));
@@ -227,8 +257,36 @@ function keysFor(team){
 $('editteam').onclick=()=>teamForm(current());
 $('archive').onclick=()=>{const t=current();submitForm(dlg('Remover '+t.name),'Arquivar time',[field('Digite o nome do time para confirmar','confirm')],(v,b)=>mutate({...v,action:'team-archive',teamId:t.id},b));};
 $('restore').onclick=e=>mutate({action:'team-restore',teamId:selected},e.target);
-$('newcard').onclick=()=>{const t=current();submitForm(dlg('Criar card'), 'Salvar card',[field('Título','title'),field('Descrição','note','','textarea'),field('Responsável','assignee',t.roles.executor,'select',['diogo',t.roles.executor]),field('Revisor independente','reviewer',t.roles.reviewer,'select',['diogo',t.roles.reviewer]),milestoneSelect(t)],(v,b)=>mutate({...v,action:'card-create',teamId:t.id},b));};
-$('newsolo').onclick=()=>{const t=current(),d=dlg('Criar card solo da Júlia');d.append(el('p','Use para tarefas que não exigem revisão independente. Cards comuns continuam no fluxo de revisão.'));submitForm(d,'Salvar card solo',[field('Título','title'),field('Critérios da entrega','note','','textarea'),milestoneSelect(t)],(v,b)=>mutate({...v,action:'card-create',completionMode:'solo',assignee:'julia',teamId:t.id},b));};
+function capacityPreview(d,selectors){
+ const panel=el('aside',undefined,'capacity-preview');
+ panel.append(el('h3','Capacidade antes de atribuir'));
+ const details=el('div');panel.append(details);d.append(panel);
+ let members;
+ function render(){
+  details.replaceChildren();
+  for(const select of selectors){
+   const who=typeof select==='string'?select:select.value;
+   const info=members?.find(m=>m.actor===who)?.capabilities;
+   details.append(el('p',display(who)+': '+(info?.availability?.summary??'disponibilidade desconhecida')+
+    ' / '+(info?.cost?.summary??'custo e cota desconhecidos')));
+  }
+ }
+ for(const select of selectors)if(typeof select!=='string')select.addEventListener('change',render);
+ render();api('introductions').then(({round})=>{members=round?.members;render();}).catch(()=>{});
+}
+$('newcard').onclick=()=>{
+ const t=current(),d=dlg('Criar card');
+ const executor=field('Respons\u00e1vel','assignee',t.roles.executor,'select',['diogo',t.roles.executor]);
+ const reviewer=field('Revisor independente','reviewer',t.roles.reviewer,'select',['diogo',t.roles.reviewer]);
+ submitForm(d,'Salvar card',[field('T\u00edtulo','title'),field('Descri\u00e7\u00e3o','note','','textarea'),executor,reviewer,milestoneSelect(t)],(v,b)=>mutate({...v,action:'card-create',teamId:t.id},b));
+ capacityPreview(d,[executor.lastElementChild,reviewer.lastElementChild]);
+};
+$('newsolo').onclick=()=>{
+ const t=current(),d=dlg('Criar card solo da J\u00falia');
+ d.append(el('p','Use para tarefas que n\u00e3o exigem revis\u00e3o independente. Cards comuns continuam no fluxo de revis\u00e3o.'));
+ submitForm(d,'Salvar card solo',[field('T\u00edtulo','title'),field('Crit\u00e9rios da entrega','note','','textarea'),milestoneSelect(t)],(v,b)=>mutate({...v,action:'card-create',completionMode:'solo',assignee:'julia',teamId:t.id},b));
+ capacityPreview(d,['julia']);
+};
 $('close').onclick=()=>$('dialog').close();
 refresh();
 setInterval(()=>{if(document.visibilityState!=='visible')return;if(!$('room').hidden)refresh(true);else if(showIntro&&!$('introductions').hidden)profiles().catch(()=>{});},15000);

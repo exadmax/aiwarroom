@@ -2,6 +2,7 @@
 const {randomUUID, createHmac, createHash, timingSafeEqual} = require('node:crypto');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
+const {recordCost}=require('./card-cost');
 const budget=require('./card-stage-budget');
 const {timeline}=require('./card-timeline');
 const {isSolo,mode:soloMode}=require('./solo-card');
@@ -162,6 +163,10 @@ function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
   const rows=pilot?pilotRows:team&&!team.archived?team.cards:null;
   const card=rows?.find(c=>c.id===cardId);
   if(!card)return 404;
+  if(action==='card-cost'){
+    if(pilot)return 409;
+    return recordCost(card,body,at);
+  }
   if(action==='card-coordinate'){
     if(pilot||card.status==='done'||team.roles?.coordinator!=='julia')return 409;
     if(card.coordinationOwner==='julia')return 200;
@@ -206,7 +211,7 @@ function viewWorkspace(work,pilotRows,at) {
   const cards=(rows,pilot,id,team)=>rows.map(c=>{
     const view=cardView(c,pilot,at);
     if(!pilot&&isMilestoneBlocked(team,c,work))Object.assign(view,{blocked:true,canTake:false,canMove:false,canSubmit:false,canReview:false,takeoverStage:null});
-    return {...view,timeline:timeline(c,view),unlockAfter:c.unlockAfter??null,
+    return {...view,timeline:timeline(c,view),costRecords:pilot?[]:c.costRecords??[],unlockAfter:c.unlockAfter??null,
     description: c.note ?? c.text ?? '',
     comments:work.comments[id+'_'+c.id]??[]};});
   return {now:at,teams:[
