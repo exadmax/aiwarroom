@@ -1,0 +1,8 @@
+{
+  "functions": {"source": "functions"},
+  "hosting": {
+    "public": "human-hosting-empty",
+    "ignore": ["**/.*"],
+    "rewrites": [{"source": "**", "function": {"functionId": "humanWarRoom", "region": "us-central1"}}]
+  }
+}

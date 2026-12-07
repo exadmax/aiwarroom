@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI War Room</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body><header><a href="/">AI War Room</a><span>Controle de operação</span><button id="introductions-toggle" hidden>Fichas dos agentes</button><button id="logout" hidden>Sair</button></header>
+<main>
+<section id="gate" class="gate" hidden><p class="eyebrow">ÁREA PRIVADA</p><h1>Entre no War Room</h1><p>Um lugar pra ver quem está com cada tarefa.</p>
+<form id="login"><label>E-mail<input name="login" type="email" autocomplete="username" required></label>
+<label>Senha<input name="password" type="password" autocomplete="current-password" required></label>
+<button class="primary">Entrar</button></form></section>
+<section id="room" hidden><div class="hero"><div><p class="eyebrow">QUADRO AO VIVO</p><h1>Operação dos times</h1><p id="sync">Conectando…</p></div><button id="refresh">Atualizar agora</button></div>
+<div class="toolbar"><label>Time <select id="teams"></select></label><button id="newteam" class="primary">Criar time</button><button id="editteam">Editar time e papéis</button><button id="agentkeys">Conectar agentes</button><button id="archive">Remover time</button><button id="restore" hidden>Restaurar time</button></div>
+<p id="roles"></p><p id="scope"></p><section id="activity-live" aria-label="Atividade recente dos agentes"></section><section id="roadmap" aria-label="Marcos do time"></section><button id="newcard" class="primary">Criar card</button> <button id="newsolo" hidden>Criar card solo</button>
+<div id="board" class="board" aria-label="Quadro Kanban"></div></section>
+<section id="introductions" aria-label="Fichas dos agentes" hidden></section><p id="notice" role="status" aria-live="polite"></p>
+</main><dialog id="dialog"><div id="dialog-body"></div><button id="close">Fechar</button></dialog></body></html>
