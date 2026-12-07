@@ -74,6 +74,7 @@ function moveCards(team,work,key,mode,args,at){
    if(isSolo(c)&&!phase(c,key)||key.role==='executor'&&c.status==='review'||key.role==='reviewer'&&c.status!=='review')return [409,{error:'WRONG_PHASE'}];
    const [code,res,changed]=applyProgress([{c,pilot:false,blocked:false}],args,{id:key.actor},at);
    if(changed&&['executor','solo'].includes(key.role)&&args.state==='working')startStage(c,key.actor,'execute',at);
+   if(changed)stageBudget.trackConnection(c,key.actor,args.state,args.waitReason,at);
    return [code,res,Boolean(changed)];
  }
  if(!phase(c,key))return [409,{error:'WRONG_PHASE'}];
