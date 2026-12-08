@@ -38,3 +38,18 @@ test('existing durable cards start separate ten-minute clocks without changing e
  a.equal(moveCards(t,w,ej,'claim',{id:'Y'},100)[0],200);
  a.equal(t.cards[1].stageClock.dueAt,900100);
 });
+
+test('the same executor can work two projects using only each team credential',()=>{
+ const team=(id,projectId,cardId)=>({id,projectId,roles:{executor:'jorginho',reviewer:'omeguinha'},cards:[{id:cardId,status:'queued',assignee:'jorginho',reviewer:'omeguinha'}]});
+ const alpha=team('alpha-team','alpha-project','alpha-card');
+ const beta=team('beta-team','beta-project','beta-card');
+ const work={teams:[alpha,beta]};
+ const ka=registration(alpha,'executor',1).key,kb=registration(beta,'executor',1).key;
+ a.equal(activeKey(ka,beta,2),false);
+ a.equal(activeKey(kb,alpha,2),false);
+ a.deepEqual(eligibleCards(alpha,work,ka,2).map(c=>c.id),['alpha-card']);
+ a.deepEqual(eligibleCards(beta,work,kb,2).map(c=>c.id),['beta-card']);
+ a.equal(moveCards(alpha,work,ka,'claim',{id:'beta-card'},2)[0],404);
+ a.equal(moveCards(alpha,work,ka,'claim',{id:'alpha-card'},2)[0],200);
+ a.equal(moveCards(beta,work,kb,'claim',{id:'beta-card'},2)[0],200);
+});
