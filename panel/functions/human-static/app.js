@@ -75,9 +75,19 @@ function render(){
  $('scope').textContent=team.pilot?'Quadro dos agentes. Você pode comentar e assumir cards disponíveis.':team.archived?'Time arquivado, sem alterações até restaurar.':'Quadro deste time. Papéis podem ser humanos ou agentes; a entrega só é concluída com revisão independente. Conecte o agente ao papel para enviar cards deste time. O piloto permanece separado.';
  $('projects-admin').hidden=isGuest();$('team-meetings').hidden=!team.projectId||team.archived;$('team-meetings').textContent=team.pendingEmergency?'Reuni\u00f5es ('+team.pendingEmergency+' para confirmar)':'Reuni\u00f5es';$('humanaccess').hidden=isGuest()||team.pilot||team.archived;$('newteam').hidden=isGuest();$('agentkeys').hidden=isGuest()||team.pilot||team.archived;$('reserve-policy').hidden=isGuest()||team.pilot||team.archived;$('newcard').hidden=isGuest()||team.pilot||team.archived;$('newsolo').hidden=isGuest()||team.pilot||team.archived||team.roles.coordinator!=='julia';$('editteam').hidden=isGuest()||team.pilot||team.archived;$('archive').hidden=isGuest()||team.pilot||team.archived;$('restore').hidden=isGuest()||!team.archived;
  renderActivity(team);
+ const requests=$('human-requests');
+ const waiting=isGuest()?[]:team.cards.filter(c=>c.timeline?.humanRequest);
+ requests.hidden=!waiting.length;
+ requests.replaceChildren();
+ if(waiting.length){
+  requests.append(el('h2','Precisa de decis\u00e3o humana'));
+  for(const c of waiting){
+   const b=el('button',c.title+' / '+display(c.timeline.humanRequest.by));b.onclick=()=>openCard(team,c);requests.append(b);
+  }
+ }
  renderRoadmap(team);
  $('board').replaceChildren(...(team.archived?[]:lanes.map(([state,label])=>{
-  const lane=el('section',undefined,'lane');const cards=team.cards.filter(c=>(c.blocked||c.expired||c.timeline?.waiting==='connection'||c.timeline?.waiting==='blocked_person'||c.deadline?.state==='unavailable'||c.status==='review'&&!c.reviewer?'waiting':c.status)===state);
+  const lane=el('section',undefined,'lane');const cards=team.cards.filter(c=>(c.blocked||c.expired||c.timeline?.waiting==='connection'||c.timeline?.waiting==='blocked_person'||c.timeline?.humanRequest||c.deadline?.state==='unavailable'||c.status==='review'&&!c.reviewer?'waiting':c.status)===state);
   const heading=el('h2',label);heading.append(el('span',String(cards.length)));lane.append(heading);
   if(!cards.length)lane.append(el('p','Sem cards','empty'));
   for(const c of cards){
@@ -209,7 +219,7 @@ function openCard(t,c){
  const flow=c.timeline;
  if(flow){
   if(flow.responsible)d.append(el('p','Responsável pela etapa: '+display(flow.responsible)));
-  const reasons={blocked_person:'Aguardando uma pessoa',connection:'Aguardando conex\u00e3o',dependency:'Aguardando dependência',expired:'Piloto encerrado',unavailable:'Responsável indisponível',person:'Aguardando previsão do responsável',reviewer:'Aguardando revisor',unspecified:'Aguardando: motivo não registrado'};
+  const reasons={human_decision:'Aguardando decis\u00e3o humana',human_approval:'Aguardando autoriza\u00e7\u00e3o humana',human_access:'Aguardando acesso que s\u00f3 o dono pode liberar',blocked_person:'Aguardando uma pessoa',connection:'Aguardando conex\u00e3o',dependency:'Aguardando dependência',expired:'Piloto encerrado',unavailable:'Responsável indisponível',person:'Aguardando previsão do responsável',reviewer:'Aguardando revisor',unspecified:'Aguardando: motivo não registrado'};
   if(flow.waiting)d.append(el('p',reasons[flow.waiting],'flag'));
   const list=el('ol'),box=el('details');box.append(el('summary','Linha do tempo do card'));
   if(!flow.history.some(e=>e.event==='delivery_attempted'))box.append(el('p','Nenhuma tentativa de aviso no histórico disponível.'));

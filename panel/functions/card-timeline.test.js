@@ -28,3 +28,16 @@ test('explicit wait reason stays with the active stage and owner only',()=>{
  assert.equal(timeline({history:[progress]},{...view,assignee:'b'}).waiting,'unavailable');
  assert.equal(timeline({history:[progress]},{...view,blocked:true}).waiting,'dependency');
 });
+
+test('human queue only lists signed-stage explicit decision, authorization or access waits',()=>{
+ const view={status:'working',assignee:'a',deadline:{state:'unavailable'}};
+ const event={event:'progress',by:'a',state:'waiting',at:1,text:'Request'};
+ for(const reason of ['human_decision','human_approval','human_access']){
+  const history=[{...event,waitReason:reason}];
+  assert.deepEqual(timeline({history},view).humanRequest,{reason,by:'a',at:1});
+  assert.equal(timeline({history},{...view,blocked:true}).humanRequest,undefined);
+  assert.equal(timeline({history},{...view,assignee:'b'}).humanRequest,undefined);
+  assert.equal(timeline({history:[...history,{event:'delivered',by:'a',at:2}]},view).humanRequest,undefined);
+ }
+ for(const reason of ['person','connection',undefined])assert.equal(timeline({history:[{...event,waitReason:reason}]},view).humanRequest,undefined);
+});
