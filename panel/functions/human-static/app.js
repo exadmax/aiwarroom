@@ -69,7 +69,7 @@ function render(){
  }));choices.value=selected;
  $('roles').textContent='Coordenação: '+display(team.roles.coordinator)+' · Execução: '+display(team.roles.executor)+' · Revisão: '+display(team.roles.reviewer);
  $('scope').textContent=team.pilot?'Quadro dos agentes. Você pode comentar e assumir cards disponíveis.':team.archived?'Time arquivado, sem alterações até restaurar.':'Quadro deste time. Papéis podem ser humanos ou agentes; a entrega só é concluída com revisão independente. Conecte o agente ao papel para enviar cards deste time. O piloto permanece separado.';
- $('projects-admin').hidden=isGuest();$('team-meetings').hidden=!team.projectId||team.archived;$('humanaccess').hidden=isGuest()||team.pilot||team.archived;$('newteam').hidden=isGuest();$('agentkeys').hidden=isGuest()||team.pilot||team.archived;$('reserve-policy').hidden=isGuest()||team.pilot||team.archived;$('newcard').hidden=isGuest()||team.pilot||team.archived;$('newsolo').hidden=isGuest()||team.pilot||team.archived||team.roles.coordinator!=='julia';$('editteam').hidden=isGuest()||team.pilot||team.archived;$('archive').hidden=isGuest()||team.pilot||team.archived;$('restore').hidden=isGuest()||!team.archived;
+ $('projects-admin').hidden=isGuest();$('team-meetings').hidden=!team.projectId||team.archived;$('team-meetings').textContent=team.pendingEmergency?'Reuni\u00f5es ('+team.pendingEmergency+' para confirmar)':'Reuni\u00f5es';$('humanaccess').hidden=isGuest()||team.pilot||team.archived;$('newteam').hidden=isGuest();$('agentkeys').hidden=isGuest()||team.pilot||team.archived;$('reserve-policy').hidden=isGuest()||team.pilot||team.archived;$('newcard').hidden=isGuest()||team.pilot||team.archived;$('newsolo').hidden=isGuest()||team.pilot||team.archived||team.roles.coordinator!=='julia';$('editteam').hidden=isGuest()||team.pilot||team.archived;$('archive').hidden=isGuest()||team.pilot||team.archived;$('restore').hidden=isGuest()||!team.archived;
  renderActivity(team);
  renderRoadmap(team);
  $('board').replaceChildren(...(team.archived?[]:lanes.map(([state,label])=>{
@@ -261,6 +261,7 @@ async function teamMeetings(team){
   submitForm(d,'Agendar reunião',[field('Título','title'),field('Pauta','agenda','','textarea'),dt,choiceField('Card relacionado','cardId',links)],submit('meeting-create',null,v=>({
    title:v.title,agenda:v.agenda,startsAt:Date.parse(v.date+'-03:00'),cardId:v.cardId||null
   })));
+  if(team.cards.length)submitForm(d,'Abrir reuni\u00e3o emergencial',[field('T\u00edtulo da emerg\u00eancia','title'),field('Motivo e pauta','agenda','','textarea'),choiceField('Card obrigat\u00f3rio','cardId',Object.fromEntries(team.cards.map(c=>[c.id,c.title])))],submit('meeting-emergency'));
  }
  if(!meetings.length)d.append(el('p','Sem reuniões neste time.'));
  const stamp=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
@@ -270,6 +271,11 @@ async function teamMeetings(team){
   const c=team.cards.find(x=>x.id===m.cardId);
   if(c)box.append(el('p','Card: '+c.title));
   for(const x of m.messages)box.append(el('p',display(x.by)+' / '+stamp.format(x.at)+': '+x.text));
+  if(m.urgent){
+   box.append(el('p','Emergencial / aviso no War Room. Confirma\u00e7\u00e3o n\u00e3o implica aviso externo.'));
+   for(const n of m.notices??[])box.append(el('p',display(n.to)+': '+(n.state==='acknowledged'?'Confirmou '+stamp.format(n.at):'Sem confirma\u00e7\u00e3o')));
+   if(!isGuest()&&m.status!=='closed'&&m.notices?.some(n=>n.to==='diogo'&&n.state==='pending'))submitForm(box,'Confirmar que vi o aviso',[],submit('meeting-ack',m.id));
+  }
   if(m.decision)box.append(el('p','Decisão: '+m.decision));
   if(m.status==='closed')continue;
   if(!isGuest()||data.guestCanContribute)submitForm(box,'Enviar mensagem',[field('Mensagem','text','','textarea')],submit('meeting-message',m.id));

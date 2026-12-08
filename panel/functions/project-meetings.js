@@ -7,17 +7,28 @@ const list=(w,team)=>(w.meetings??[]).filter(m=>m.teamId===team.id&&m.projectId=
 function editMeeting(w,team,body,actor,at,makeId){
  if(!meetingTeam(w,team))return [404,{error:'TEAM_NOT_FOUND'}];
  const rows=list(w,team);
- if(body.action==='meeting-create'){
-  if(actor!=='diogo')return [403,{error:'NOT_ALLOWED'}];
-  const title=value(body.title,100),agenda=value(body.agenda,700),startsAt=body.startsAt;
+ if(body.action==='meeting-create'||body.action==='meeting-emergency'){
+  const urgent=body.action==='meeting-emergency';
+  if(actor!=='diogo'&&(!urgent||actor!==team.roles?.coordinator))return [403,{error:'NOT_ALLOWED'}];
+  const title=value(body.title,100),agenda=value(body.agenda,700),startsAt=urgent?at:body.startsAt;
   const card=body.cardId?(team.cards??[]).find(c=>c.id===body.cardId):null;
-  if(!title||!agenda||!Number.isSafeInteger(startsAt)||startsAt<at||startsAt>at+year||body.cardId&&!card)return [400,{error:'INVALID_MEETING'}];
+  if(!title||!agenda||!Number.isSafeInteger(startsAt)||startsAt<at||startsAt>at+year||(body.cardId||urgent)&&!card)return [400,{error:'INVALID_MEETING'}];
+  const targets=urgent?[...new Set(['diogo',...Object.values(team.roles??{})])].filter(x=>['julia','jorginho','omeguinha','diogo'].includes(x)):[];
+  const existing=urgent?rows.find(m=>m.urgent&&m.status!=='closed'&&m.cardId===card.id):null;
+  if(existing)return [200,{meeting:existing,duplicate:true}];
   if(rows.length>=16||(w.meetings??[]).length>=120)return [429,{error:'MEETING_LIMIT'}];
-  const m={id:makeId(),teamId:team.id,projectId:team.projectId,title,agenda,startsAt,cardId:card?.id??null,status:'scheduled',createdAt:at,messages:[]};
+  const m={id:makeId(),teamId:team.id,projectId:team.projectId,title,agenda,startsAt,cardId:card?.id??null,status:'scheduled',createdAt:at,messages:[],...(urgent?{urgent:true,openedBy:actor,notices:targets.map(to=>({to,channel:'war-room',state:'pending'}))}:{})};
   w.meetings=[...(w.meetings??[]),m];return [201,{meeting:m}];
  }
  const m=rows.find(x=>x.id===body.id);
  if(!m)return [404,{error:'MEETING_NOT_FOUND'}];
+ if(body.action==='meeting-ack'){
+  const notice=m.notices?.find(n=>n.to===actor);
+  if(!notice)return [404,{error:'NOTICE_NOT_FOUND'}];
+  if(notice.state==='acknowledged')return [200,{ok:true,duplicate:true,at:notice.at}];
+  if(m.status==='closed')return [409,{error:'MEETING_CLOSED'}];
+  notice.state='acknowledged';notice.at=at;return [200,{ok:true,at}];
+ }
  if(m.status==='closed')return [409,{error:'MEETING_CLOSED'}];
  if(body.action==='meeting-message'){
   const text=value(body.text,500);

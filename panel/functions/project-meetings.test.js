@@ -30,3 +30,26 @@ function assertNoOtherWrites(w,team){
  a.equal(Object.keys(w.comments).length,1);
  a.equal(list(w,team).length,0);
 }
+
+test('emergency room requires team coordinator and card, and notices start unconfirmed',()=>{
+ const team={id:'team-a',projectId:'project-a',roles:{coordinator:'julia',executor:'jorginho',reviewer:'omeguinha'},cards:[{id:'linked'}]};
+ const w={projects:[{id:'project-a'}],teams:[team],comments:{}};
+ const body={action:'meeting-emergency',cardId:'linked',title:'Urgent',agenda:'Discuss access'};
+ const edit=(b,actor,at=20)=>editMeeting(w,team,b,actor,at,()=> 'emergency-a');
+ a.equal(edit(body,'jorginho')[0],403);
+ a.equal(edit({...body,cardId:null},'julia')[0],400);
+ const m=edit(body,'julia')[1].meeting;
+ a.equal(edit(body,'julia',21)[1].duplicate,true);
+ a.equal(list(w,team).length,1);
+ a.equal(m.startsAt,20);a.equal(m.openedBy,'julia');
+ a.deepEqual(m.notices.map(n=>n.to),['diogo','julia','jorginho','omeguinha']);
+ a.equal(m.notices.every(n=>n.state==='pending'),true);
+ const ack={action:'meeting-ack',id:m.id};
+ a.equal(edit(ack,'uninvited')[0],404);
+ a.equal(edit(ack,'jorginho',21)[0],200);
+ a.equal(edit(ack,'jorginho',22)[1].duplicate,true);
+ a.equal(m.notices.find(n=>n.to==='jorginho').at,21);
+ a.equal(m.notices.find(n=>n.to==='omeguinha').state,'pending');
+ a.equal(edit({action:'meeting-close',id:m.id,decision:'Continue work'},'diogo',23)[0],200);
+ a.equal(edit(ack,'omeguinha',24)[0],409);
+});
