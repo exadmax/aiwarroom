@@ -63,14 +63,17 @@ const option=(v,t)=>{const o=el('option',t);o.value=v;return o;};
 function render(){
  const team=current()||data.teams[0];selected=team.id;
  $('sync').textContent='Atualizado às '+time(data.now)+' (Brasília) · consulta a cada 15 s';
- const choices=$('teams');choices.replaceChildren(...data.teams.map(t=>option(t.id,t.name+(t.archived?' — arquivado':''))));choices.value=selected;
+ const choices=$('teams');choices.replaceChildren(...data.teams.map(t=>{
+  const project=data.projects?.find(p=>p.id===t.projectId);
+  return option(t.id,(project?project.name+' / ':'')+t.name+(t.archived?' — arquivado':''));
+ }));choices.value=selected;
  $('roles').textContent='Coordenação: '+display(team.roles.coordinator)+' · Execução: '+display(team.roles.executor)+' · Revisão: '+display(team.roles.reviewer);
  $('scope').textContent=team.pilot?'Quadro dos agentes. Você pode comentar e assumir cards disponíveis.':team.archived?'Time arquivado, sem alterações até restaurar.':'Quadro deste time. Papéis podem ser humanos ou agentes; a entrega só é concluída com revisão independente. Conecte o agente ao papel para enviar cards deste time. O piloto permanece separado.';
- $('humanaccess').hidden=isGuest()||team.pilot||team.archived;$('newteam').hidden=isGuest();$('agentkeys').hidden=isGuest()||team.pilot||team.archived;$('newcard').hidden=isGuest()||team.pilot||team.archived;$('newsolo').hidden=isGuest()||team.pilot||team.archived||team.roles.coordinator!=='julia';$('editteam').hidden=isGuest()||team.pilot||team.archived;$('archive').hidden=isGuest()||team.pilot||team.archived;$('restore').hidden=isGuest()||!team.archived;
+ $('projects-admin').hidden=isGuest();$('humanaccess').hidden=isGuest()||team.pilot||team.archived;$('newteam').hidden=isGuest();$('agentkeys').hidden=isGuest()||team.pilot||team.archived;$('newcard').hidden=isGuest()||team.pilot||team.archived;$('newsolo').hidden=isGuest()||team.pilot||team.archived||team.roles.coordinator!=='julia';$('editteam').hidden=isGuest()||team.pilot||team.archived;$('archive').hidden=isGuest()||team.pilot||team.archived;$('restore').hidden=isGuest()||!team.archived;
  renderActivity(team);
  renderRoadmap(team);
  $('board').replaceChildren(...(team.archived?[]:lanes.map(([state,label])=>{
-  const lane=el('section',undefined,'lane');const cards=team.cards.filter(c=>(c.blocked||c.expired||c.deadline?.state==='unavailable'||c.status==='review'&&!c.reviewer?'waiting':c.status)===state);
+  const lane=el('section',undefined,'lane');const cards=team.cards.filter(c=>(c.blocked||c.expired||c.timeline?.waiting==='connection'||c.timeline?.waiting==='blocked_person'||c.deadline?.state==='unavailable'||c.status==='review'&&!c.reviewer?'waiting':c.status)===state);
   const heading=el('h2',label);heading.append(el('span',String(cards.length)));lane.append(heading);
   if(!cards.length)lane.append(el('p','Sem cards','empty'));
   for(const c of cards){
@@ -226,7 +229,9 @@ function openCard(t,c){
 function teamForm(t){
  const d=dlg(t?'Editar time e papéis':'Criar time');
  const roles=t?.roles||{coordinator:'diogo',executor:'diogo',reviewer:'julia'};
- submitForm(d,'Salvar time',[field('Nome','name',t?.name||''),field('Coordenação','coordinator',roles.coordinator,'select'),field('Execução','executor',roles.executor,'select'),field('Revisão','reviewer',roles.reviewer,'select')],(v,b)=>mutate({action:t?'team-edit':'team-create',teamId:t?.id,name:v.name,roles:v},b));
+ const fields=[field('Nome','name',t?.name||''),field('Coordenação','coordinator',roles.coordinator,'select'),field('Execução','executor',roles.executor,'select'),field('Revisão','reviewer',roles.reviewer,'select')];
+ if(!t?.projectId)fields.push(choiceField('Projeto','projectId',{'':'Sem projeto',...Object.fromEntries((data.projects??[]).filter(p=>!p.archived).map(p=>[p.id,p.name]))}));
+ submitForm(d,'Salvar time',fields,(v,b)=>mutate({action:t?'team-edit':'team-create',teamId:t?.id,name:v.name,projectId:v.projectId||null,roles:v},b));
 }
 $('login').onsubmit=async e=>{
  e.preventDefault();const form=e.target,b=form.querySelector('button');b.disabled=true;showNotice('');
@@ -237,6 +242,19 @@ $('refresh').onclick=()=>refresh();
 $('logout').onclick=async()=>{try{await api('logout',{});}catch{}data=null;showIntro=false;$('introductions-toggle').textContent='Fichas dos agentes';$('introductions').replaceChildren();$('board').replaceChildren();$('dialog').close();gate(true);};
 $('teams').onchange=e=>{selected=e.target.value;render();};
 $('newteam').onclick=()=>teamForm(null);
+$('projects-admin').onclick=()=>{
+ const d=dlg('Projetos');
+ const submit=(action,projectId)=>(v,b)=>mutate({...v,action,projectId},b);
+ submitForm(d,'Criar projeto',[field('Nome do novo projeto','name')],submit('project-create'));
+ for(const p of data.projects??[]){
+  d.append(el('h3',p.name+(p.archived?' (arquivado)':'')));
+  if(p.archived){submitForm(d,'Restaurar projeto',[],submit('project-restore',p.id));continue;}
+  const peers=data.teams.filter(t=>t.projectId===p.id&&!t.archived);
+  d.append(el('p',peers.length?peers.map(t=>t.name).join(', '):'Sem times ativos'));
+  submitForm(d,'Salvar nome',[field('Nome','name',p.name)],submit('project-edit',p.id));
+  if(!peers.length)submitForm(d,'Arquivar projeto',[field('Confirme o nome','confirm')],submit('project-archive',p.id));
+ }
+};
 async function humanAccess(team){
  const d=dlg('Acessos individuais: '+team.name);
  d.append(el('p','O c\u00f3digo funciona com o e-mail do convidado por sete dias, s\u00f3 neste time. Nada \u00e9 enviado automaticamente.'));

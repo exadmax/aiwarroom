@@ -124,3 +124,28 @@ test('team credentials isolate guest reads, writes, evidence and ownership, and 
  now=t+7*86400000;
  assert.equal((await h('/api/login',{login:read.login,password:read.password})).code,401);
 });
+
+test('projects keep legacy teams stable and separate teams and guest views',()=>{
+ const w={teams:[],comments:{}}, rows=[];
+ const apply=(action,body,id)=>editWorkspace(w,rows,{action,...body},t,()=>id);
+ const roles={coordinator:'julia',executor:'jorginho',reviewer:'omeguinha'};
+ assert.equal(apply('team-create',{name:'Legacy',roles},'legacy-01'),200);
+ assert.equal(apply('project-create',{name:'Alpha'},'project-a'),200);
+ assert.equal(apply('project-create',{name:'Beta'},'project-b'),200);
+ assert.equal(apply('team-create',{name:'Alpha team',roles,projectId:'project-a'},'team-alpha'),200);
+ assert.equal(apply('team-create',{name:'Beta team',roles,projectId:'project-b'},'team-beta'),200);
+ assert.equal(apply('team-create',{name:'Invalid',roles,projectId:'missing'},'invalid-1'),404);
+ assert.equal(apply('team-edit',{teamId:'team-alpha',name:'Alpha team',roles,projectId:'project-b'}),409);
+ assert.equal(apply('card-create',{teamId:'team-beta',title:'Other work',note:'test',assignee:'jorginho',reviewer:'omeguinha'},'card-beta'),200);
+ const owner=viewWorkspace(w,rows,t);
+ assert.equal(owner.teams.find(x=>x.id==='legacy-01').projectId,null);
+ const guest=viewWorkspace(w,rows,t,{id:'guest-a',teamId:'team-alpha',role:'viewer'});
+ assert.deepEqual(guest.projects,[{id:'project-a',name:'Alpha'}]);
+ assert.deepEqual(guest.teams.map(x=>x.id),['team-alpha']);
+ assert.equal(guest.teams[0].cards.length,0);
+ assert.equal(apply('project-archive',{projectId:'project-a',confirm:'Alpha'}),409);
+ assert.equal(apply('team-archive',{teamId:'team-alpha',confirm:'Alpha team'}),200);
+ assert.equal(apply('project-archive',{projectId:'project-a',confirm:'Alpha'}),200);
+ assert.equal(apply('team-restore',{teamId:'team-alpha'}),409);
+ assert.equal(viewWorkspace(w,rows,t).teams.find(x=>x.id==='team-beta').cards.length,1);
+});

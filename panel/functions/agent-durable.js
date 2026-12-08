@@ -126,7 +126,7 @@ function createDurableHandler({getDb,now=Date.now}){
        const work=(await workRef.get()).data(), team=work?.teams?.find(t=>t.id===key.teamId);
        if(!activeKey(key,team,at))return res.status(401).json({error:'UNAUTHORIZED'});
        const cards=eligibleCards(team,work,key,at);
-       return res.json({team:{id:team.id,name:team.name},agent:key.actor,role:key.role,message:cards[0]??null,cards});
+       return res.json({team:{id:team.id,name:team.name,...(team.projectId?{projectId:team.projectId}:{})},agent:key.actor,role:key.role,message:cards[0]??null,cards});
      }
      const [status,payload]=await db.runTransaction(async tx=>{
        const key=(await tx.get(ref)).data();
