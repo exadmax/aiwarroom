@@ -1,12 +1,17 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const names={diogo:'Diogo · humano',julia:'Júlia · agente',jorginho:'Jorginho · agente',omeguinha:'Omeguinha · agente'};
-const events={coordination_held:'Bloqueio registrado',coordination_resumed:'Bloqueio removido',delivery_attempted:'Tentativa de aviso registrada',coordination_assigned:"Coordenacao assumida por Julia",human_overdue_takeover:"Etapa vencida assumida por humano",received:"Recebimento confirmado",solo_queued:"Transferido para solo",solo_restored:"Restaurado ao fluxo comum",solo_completed:'Concluído em modo solo',progress:'Atualizou o progresso',created:'Criado',moved:'Movido',claimed:'Assumido',human_claimed:'Assumido por humano',delivered:'Enviado à revisão',approved:'Aprovado',returned:'Devolvido',dependency_approved:'Dependência liberada',fallback_assigned:'Responsável substituído',eta_requested:'Previsão solicitada',owner_unavailable:'Responsável indisponível',eta_received:'Previsão recebida'};
+const events={agent_reassigned:'Agente desativado e trabalho redistribuido',coordination_held:'Bloqueio registrado',coordination_resumed:'Bloqueio removido',delivery_attempted:'Tentativa de aviso registrada',coordination_assigned:"Coordenacao assumida por Julia",human_overdue_takeover:"Etapa vencida assumida por humano",received:"Recebimento confirmado",solo_queued:"Transferido para solo",solo_restored:"Restaurado ao fluxo comum",solo_completed:'Concluído em modo solo',progress:'Atualizou o progresso',created:'Criado',moved:'Movido',claimed:'Assumido',human_claimed:'Assumido por humano',delivered:'Enviado à revisão',approved:'Aprovado',returned:'Devolvido',dependency_approved:'Dependência liberada',fallback_assigned:'Responsável substituído',eta_requested:'Previsão solicitada',owner_unavailable:'Responsável indisponível',eta_received:'Previsão recebida'};
 const lanes=[['queued','A fazer'],['working','Em andamento'],['waiting','Aguardando'],['review','Em revisão'],['done','Concluído']];
 let data,selected='pilot',pending=false,showIntro=false;
 const el=(tag,text,cls)=>{const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(cls)x.className=cls;return x;};
 const isGuest=()=>data?.access==='guest';
-const display=id=>typeof id==='string'&&/^g-[a-f0-9]{32}$/.test(id)?'Convidado '+id.slice(2,10):names[id]||id||'Sem responsável';
+const teamAgents=t=>(t?.agentRoster??Object.keys(names).filter(id=>id!=='diogo').map(id=>({id,active:true}))).filter(a=>a.active).map(a=>a.id);
+const teamPeople=t=>['diogo',...teamAgents(t)];
+const newTeamPeople=['diogo','julia','jorginho'];
+const stagePeople=(t,role)=>['diogo',t.roles?.[role],t.reserves?.[role==='executor'?'execute':'review']?.actor].filter(id=>id==='diogo'||teamAgents(t).includes(id));
+const knownLabel=id=>current()?.agentRoster?.find(a=>a.id===id)?.label??(Object.hasOwn(names,id)?names[id]:null);
+const display=id=>typeof id==='string'&&/^g-[a-f0-9]{32}$/.test(id)?'Convidado '+id.slice(2,10):knownLabel(id)||id||'Sem responsável';
 const time=v=>v?new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}).format(new Date(v)):'';
 function showNotice(s){$('notice').textContent=s;}
 async function api(path,body){
@@ -73,7 +78,7 @@ function render(){
  note.hidden=isGuest()||!lastRelease;
  note.textContent=lastRelease?'\u00daltimo release avaliado para o Pages: PR #'+lastRelease.pr+(lastRelease.impact?' / revis\u00e3o enfileirada':' / sem impacto'):'';
  $('scope').textContent=team.pilot?'Quadro dos agentes. Você pode comentar e assumir cards disponíveis.':team.archived?'Time arquivado, sem alterações até restaurar.':'Quadro deste time. Papéis podem ser humanos ou agentes; a entrega só é concluída com revisão independente. Conecte o agente ao papel para enviar cards deste time. O piloto permanece separado.';
- $('projects-admin').hidden=isGuest();$('team-meetings').hidden=!team.projectId||team.archived;$('team-meetings').textContent=team.pendingEmergency?'Reuni\u00f5es ('+team.pendingEmergency+' para confirmar)':'Reuni\u00f5es';$('humanaccess').hidden=isGuest()||team.pilot||team.archived;$('newteam').hidden=isGuest();$('agentkeys').hidden=isGuest()||team.pilot||team.archived;$('reserve-policy').hidden=isGuest()||team.pilot||team.archived;$('newcard').hidden=isGuest()||team.pilot||team.archived;$('newsolo').hidden=isGuest()||team.pilot||team.archived||team.roles.coordinator!=='julia';$('editteam').hidden=isGuest()||team.pilot||team.archived;$('archive').hidden=isGuest()||team.pilot||team.archived;$('restore').hidden=isGuest()||!team.archived;
+ $('projects-admin').hidden=isGuest();$('team-meetings').hidden=!team.projectId||team.archived;$('team-meetings').textContent=team.pendingEmergency?'Reuni\u00f5es ('+team.pendingEmergency+' para confirmar)':'Reuni\u00f5es';$('humanaccess').hidden=isGuest()||team.pilot||team.archived;$('newteam').hidden=isGuest();$('agentkeys').hidden=isGuest()||team.pilot||team.archived;$('agentroster').hidden=isGuest()||team.pilot||team.archived;$('reserve-policy').hidden=isGuest()||team.pilot||team.archived;$('newcard').hidden=isGuest()||team.pilot||team.archived;$('newsolo').hidden=isGuest()||team.pilot||team.archived||team.roles.coordinator!=='julia';$('editteam').hidden=isGuest()||team.pilot||team.archived;$('archive').hidden=isGuest()||team.pilot||team.archived;$('restore').hidden=isGuest()||!team.archived;
  renderActivity(team);
  const requests=$('human-requests');
  const waiting=isGuest()?[]:team.cards.filter(c=>c.timeline?.humanRequest);
@@ -107,7 +112,7 @@ function renderActivity(team){
  root.append(el('h2','Quem está fazendo o quê'));
  const signals=el('div',undefined,'signals');
  const actionable=c=>!c.blocked&&!c.expired&&c.status!=='done';
- for(const id of ['julia','jorginho','omeguinha']){
+ for(const id of teamAgents(team)){
    const cards=team.cards.filter(c=>actionable(c)&&(c.status==='review'?c.reviewer===id:c.assignee===id));
    const active=cards.filter(c=>c.status==='working'||c.status==='review'||c.status==='waiting').sort((a,b)=>b.last.at-a.last.at);
    const card=active[0]??cards[0];const x=el('article',undefined,'agent-signal');x.append(el('h3',display(id)));
@@ -144,13 +149,13 @@ function renderRoadmap(team){
 function newMilestone(team){
  const d=dlg('Criar marco');const all=team.milestones??[];const check=el('fieldset');check.append(el('legend','Marcos que precisam terminar antes'));
  for(const m of all){const l=el('label',m.title), box=el('input');box.type='checkbox';box.value=m.id;l.prepend(box);check.append(l);}
- submitForm(d,'Salvar marco',[field('Título','title'),field('Critério de aceite','check','','textarea'),field('Responsável','owner','diogo','select'),check],(v,b)=>mutate({...v,action:'milestone-create',teamId:team.id,needs:[...check.querySelectorAll(':checked')].map(x=>x.value)},b));
+ submitForm(d,'Salvar marco',[field('Título','title'),field('Critério de aceite','check','','textarea'),field('Responsável','owner','diogo','select',teamPeople(team)),check],(v,b)=>mutate({...v,action:'milestone-create',teamId:team.id,needs:[...check.querySelectorAll(':checked')].map(x=>x.value)},b));
 }
 function milestoneSelect(team){const l=el('label','Só liberar depois do marco');const s=el('select');s.name='unlockAfter';s.append(option('','Nenhum'));for(const m of team.milestones??[])s.append(option(m.id,m.title));l.append(s);return l;}
 function dlg(title){const d=$('dialog-body');d.replaceChildren(el('h2',title));if(!$('dialog').open)$('dialog').showModal();return d;}
 function field(label,key,value='',type='input',eligible=Object.keys(names)){
  const l=el('label',label);const x=el(type);x.name=key;x.required=true;
- if(type==='select'){for(const [id,n] of Object.entries(names))if(eligible.includes(id))x.append(option(id,n));}
+ if(type==='select'){for(const id of new Set(eligible))x.append(option(id,display(id)));}
  if(type!=='select'||eligible.includes(value))x.value=value;l.append(x);return l;
 }
 function submitForm(d,label,fields,commit){
@@ -253,7 +258,7 @@ function openCard(t,c){
 function teamForm(t){
  const d=dlg(t?'Editar time e papéis':'Criar time');
  const roles=t?.roles||{coordinator:'diogo',executor:'diogo',reviewer:'julia'};
- const fields=[field('Nome','name',t?.name||''),field('Coordenação','coordinator',roles.coordinator,'select'),field('Execução','executor',roles.executor,'select'),field('Revisão','reviewer',roles.reviewer,'select')];
+ const fields=[field('Nome','name',t?.name||''),field('Coordenação','coordinator',roles.coordinator,'select',t?teamPeople(t):newTeamPeople),field('Execução','executor',roles.executor,'select',t?teamPeople(t):newTeamPeople),field('Revisão','reviewer',roles.reviewer,'select',t?teamPeople(t):newTeamPeople)];
  if(!t?.projectId)fields.push(choiceField('Projeto','projectId',{'':'Sem projeto',...Object.fromEntries((data.projects??[]).filter(p=>!p.archived).map(p=>[p.id,p.name]))}));
  submitForm(d,'Salvar time',fields,(v,b)=>mutate({action:t?'team-edit':'team-create',teamId:t?.id,name:v.name,projectId:v.projectId||null,roles:v},b));
 }
@@ -348,13 +353,44 @@ async function humanAccess(team){
 }
 $('humanaccess').onclick=()=>humanAccess(current()).catch(e=>showNotice(e.message));
 $('agentkeys').onclick=()=>keysFor(current());
+$('agentroster').onclick=()=>manageRoster(current());
+function manageRoster(team){
+ const d=dlg('Gerenciar agentes');
+ d.append(el('p','O cadastro vale para este time. Em Editar time e papeis, atribua um papel; em Conectar agentes, gere a chave do papel.'));
+ const list=el('ul');
+ for(const a of team.agentRoster??[]){
+  const item=el('li',a.label+' ('+a.id+')'+(a.active?'':' · Desativado'));
+  if(a.active){
+   const b=el('button','Remover');b.type='button';b.onclick=()=>removeAgent(team,a);item.append(' ',b);
+  }
+  list.append(item);
+ }
+ d.append(list);
+ const id=field('Identificador do agente','actor');id.lastElementChild.pattern='[a-z][a-z0-9\\-]{1,29}';id.lastElementChild.maxLength=30;
+ const label=field('Nome de exibição','label');label.lastElementChild.maxLength=50;
+ submitForm(d,'Adicionar ou reativar agente',[id,label],(v,b)=>mutate({action:'agent-add',teamId:team.id,...v},b));
+}
+function removeAgent(team,a){
+ const d=dlg('Remover '+a.label);
+ d.append(el('p','Desativa este agente no time, bloqueia as chaves antigas e preserva os cards concluídos. Cards abertos só mudam se a substituição preservar uma revisão independente.'));
+ const choices=teamAgents(team).filter(id=>id!==a.id);
+ const replacement=(label,name,preferred)=>{
+  const l=el('label',label);const s=el('select');s.name=name;
+  s.append(option('','Sem substituto'));for(const id of choices)s.append(option(id,display(id)));
+  if(choices.includes(preferred))s.value=preferred;l.append(s);return l;
+ };
+ const e=replacement('Substituto na execução e coordenação','replacementExecutor',team.roles.executor);
+ const r=replacement('Substituto na revisão','replacementReviewer',team.roles.reviewer);
+ submitForm(d,'Confirmar remoção',[e,r],(v,b)=>mutate({action:'agent-remove',teamId:team.id,actor:a.id,replacementExecutor:v.replacementExecutor||null,replacementReviewer:v.replacementReviewer||null},b));
+}
+
 $('reserve-policy').onclick=()=>{
  const team=current(),d=dlg('Reservas por papel');
  d.append(el('p','Primeiro o titular. Só repasse para reserva com disponibilidade declarada, custo dentro do teto e credencial do papel já conectada.'));
  for(const [stage,label] of [['execute','Execução'],['review','Revisão']]){
   const policy=team.reserves?.[stage];
   d.append(el('h3',label),el('p',policy?display(policy.actor)+' / até '+time(policy.readyUntil):'Nenhuma reserva'));
-  const members=Object.fromEntries(Object.entries(names).filter(([id])=>id!=='diogo'&&id!==team.roles[stage==='execute'?'executor':'reviewer']));
+  const members=Object.fromEntries(teamAgents(team).filter(id=>id!==team.roles[stage==='execute'?'executor':'reviewer']).map(id=>[id,display(id)]));
   submitForm(d,'Salvar reserva',[
    choiceField('Agente','actor',members),field('Disponibilidade (minutos, até 720)','readyMinutes','60'),field('Estimativa em créditos','creditEstimate','0'),field('Teto de créditos','creditCap','0')
   ],(v,b)=>mutate({action:'reserve-policy',teamId:team.id,stage,actor:v.actor,readyMinutes:Number(v.readyMinutes),creditEstimate:v.creditEstimate.trim()?Number(v.creditEstimate):null,creditCap:v.creditCap.trim()?Number(v.creditCap):null},b));
@@ -400,8 +436,8 @@ function capacityPreview(d,selectors){
 }
 $('newcard').onclick=()=>{
  const t=current(),d=dlg('Criar card');
- const executor=field('Respons\u00e1vel','assignee',t.roles.executor,'select',['diogo',t.roles.executor]);
- const reviewer=field('Revisor independente','reviewer',t.roles.reviewer,'select',['diogo',t.roles.reviewer]);
+ const executor=field('Respons\u00e1vel','assignee',t.roles.executor,'select',stagePeople(t,'executor'));
+ const reviewer=field('Revisor independente','reviewer',t.roles.reviewer,'select',stagePeople(t,'reviewer'));
  submitForm(d,'Salvar card',[field('T\u00edtulo','title'),field('Descri\u00e7\u00e3o','note','','textarea'),executor,reviewer,milestoneSelect(t)],(v,b)=>mutate({...v,action:'card-create',teamId:t.id},b));
  capacityPreview(d,[executor.lastElementChild,reviewer.lastElementChild]);
 };

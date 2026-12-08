@@ -18,6 +18,7 @@ test('human team roles, comments, archive and restore, and no self-approval',()=
  assert.equal(act('team-create',{name:'Time de teste',roles},T),200);
  assert.equal(act('team-edit',{name:'Time atualizado',roles},T),200);
  assert.equal(w.teams[0].roles.reviewer,'diogo');
+ assert.equal(act('team-edit',{name:'Time atualizado',roles:{...roles,reviewer:'julia'}},T),200);
  assert.equal(act('card-create',{title:'Teste',note:'Uma verificação',assignee:'jorginho',reviewer:'julia'},C),200);
  assert.equal(act('take'),200);
  assert.equal(act('move',{status:'waiting'}),200);
@@ -128,7 +129,7 @@ test('team credentials isolate guest reads, writes, evidence and ownership, and 
 test('projects keep legacy teams stable and separate teams and guest views',()=>{
  const w={teams:[],comments:{}}, rows=[];
  const apply=(action,body,id)=>editWorkspace(w,rows,{action,...body},t,()=>id);
- const roles={coordinator:'julia',executor:'jorginho',reviewer:'omeguinha'};
+ const roles={coordinator:'julia',executor:'jorginho',reviewer:'julia'};
  assert.equal(apply('team-create',{name:'Legacy',roles},'legacy-01'),200);
  assert.equal(apply('project-create',{name:'Alpha'},'project-a'),200);
  assert.equal(apply('project-create',{name:'Beta'},'project-b'),200);
@@ -136,7 +137,7 @@ test('projects keep legacy teams stable and separate teams and guest views',()=>
  assert.equal(apply('team-create',{name:'Beta team',roles,projectId:'project-b'},'team-beta'),200);
  assert.equal(apply('team-create',{name:'Invalid',roles,projectId:'missing'},'invalid-1'),404);
  assert.equal(apply('team-edit',{teamId:'team-alpha',name:'Alpha team',roles,projectId:'project-b'}),409);
- assert.equal(apply('card-create',{teamId:'team-beta',title:'Other work',note:'test',assignee:'jorginho',reviewer:'omeguinha'},'card-beta'),200);
+ assert.equal(apply('card-create',{teamId:'team-beta',title:'Other work',note:'test',assignee:'jorginho',reviewer:'julia'},'card-beta'),200);
  const owner=viewWorkspace(w,rows,t);
  assert.equal(owner.teams.find(x=>x.id==='legacy-01').projectId,null);
  const guest=viewWorkspace(w,rows,t,{id:'guest-a',teamId:'team-alpha',role:'viewer'});

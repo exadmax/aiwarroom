@@ -1,7 +1,7 @@
 'use strict';
 const time=require('./card-stage-budget');
 const {isSolo}=require('./solo-card');
-const eligible=new Set(['julia','jorginho','omeguinha']);
+const {isAgent}=require('./team-agent-roster');
 const stages={execute:'executor',review:'reviewer'};
 const cost=v=>Number.isSafeInteger(v)&&v>=0&&v<=10000;
 function configure(team,body,at){
@@ -11,7 +11,7 @@ function configure(team,body,at){
  const previous=team.reserves[body.stage];
  if(previous?.actor!==body.actor&&(team.agentKeys??[]).some(k=>k.slot==='reserve-'+kind&&!k.revoked&&k.expiresAt>at))return 409;
  if(body.actor===null){delete team.reserves[body.stage];return 200;}
- if(!eligible.has(body.actor)||body.actor===team.roles?.[kind]||
+ if(!isAgent(team,body.actor)||body.actor===team.roles?.[kind]||
   !Number.isSafeInteger(body.readyMinutes)||body.readyMinutes<1||body.readyMinutes>720||
   !cost(body.creditCap)||!cost(body.creditEstimate)||body.creditEstimate>body.creditCap)return 400;
  team.reserves[body.stage]={actor:body.actor,readyUntil:at+body.readyMinutes*60000,

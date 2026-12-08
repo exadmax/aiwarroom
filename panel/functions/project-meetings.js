@@ -1,5 +1,6 @@
 'use strict';
 const {activeProject}=require('./projects');
+const {isPerson}=require('./team-agent-roster');
 const year=365*24*3600000;
 const value=(v,max)=>typeof v==='string'&&v.trim()&&v.trim().length<=max?v.trim():null;
 const meetingTeam=(w,t)=>t&&!t.archived&&activeProject(w,t.projectId)?t:null;
@@ -13,7 +14,7 @@ function editMeeting(w,team,body,actor,at,makeId){
   const title=value(body.title,100),agenda=value(body.agenda,700),startsAt=urgent?at:body.startsAt;
   const card=body.cardId?(team.cards??[]).find(c=>c.id===body.cardId):null;
   if(!title||!agenda||!Number.isSafeInteger(startsAt)||startsAt<at||startsAt>at+year||(body.cardId||urgent)&&!card)return [400,{error:'INVALID_MEETING'}];
-  const targets=urgent?[...new Set(['diogo',...Object.values(team.roles??{})])].filter(x=>['julia','jorginho','omeguinha','diogo'].includes(x)):[];
+  const targets=urgent?[...new Set(['diogo',...Object.values(team.roles??{})])].filter(x=>isPerson(team,x)):[];
   const existing=urgent?rows.find(m=>m.urgent&&m.status!=='closed'&&m.cardId===card.id):null;
   if(existing)return [200,{meeting:existing,duplicate:true}];
   if(rows.length>=16||(w.meetings??[]).length>=120)return [429,{error:'MEETING_LIMIT'}];

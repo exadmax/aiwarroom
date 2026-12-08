@@ -25,7 +25,7 @@ function deployedAgentEndpoint(){
   return /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project)?'https://us-central1-'+project+'.cloudfunctions.net/agentWarRoom':null;
 }
 const ttl = 8*3600;
-const people = new Set(['diogo','julia','jorginho','omeguinha']);
+const roster=require('./team-agent-roster');
 const phases = new Set(['queued','working','waiting','review','done']);
 const idPattern = /^[a-z0-9-]{8,60}$/;
 const clean = (v,n) => typeof v === 'string' && v.trim().length > 0 && v.trim().length <= n ? v.trim() : null;
@@ -104,6 +104,7 @@ function editCard(c,action,body,pilot,at,board) {
 function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
   const {action,teamId,cardId}=body;
   const team=work.teams.find(t=>t.id===teamId);
+  if(action==='agent-add'||action==='agent-remove')return roster.manageAgents(work,team,body,at);
   if(action==='milestone-create'||action==='milestone-edit'){
     const pilot=teamId==='pilot';
     if(!pilot&&(!team||team.archived))return 404;
@@ -114,7 +115,7 @@ function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
     if(onEdit&&(index<0||allowed.find(m=>m.id===body.milestoneId)?.state==='done'))return 409;
     const allowedDeps=onEdit?allowed.slice(0,allowed.findIndex(m=>m.id===body.milestoneId)):allowed;
     const needs=body.needs??[];
-    if(!title||!check||!people.has(body.owner)||!Array.isArray(needs)||needs.length>8||new Set(needs).size!==needs.length||needs.some(id=>!allowedDeps.some(m=>m.id===id)))return 400;
+    if(!title||!check||!roster.isPerson(team,body.owner)||!Array.isArray(needs)||needs.length>8||new Set(needs).size!==needs.length||needs.some(id=>!allowedDeps.some(m=>m.id===id)))return 400;
     if(!onEdit&&existing.length>=24)return 429;
     const records=[...existing],m={id:onEdit?existing[index].id:makeId(),title,check,owner:body.owner,needs};
     if(onEdit)records[index]=m;else records.push(m);
@@ -136,11 +137,12 @@ function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
   if(action==='team-create' || action==='team-edit'){
     const name=clean(body.name,70);
     const roles=body.roles;
-    if(!name || !roles || !['coordinator','executor','reviewer'].every(r=>people.has(roles[r])))return 400;
+    const selection=action==='team-create'?{agentRoster:roster.initialRoster()}:team;
+    if(!name || !roles || roles.executor===roles.reviewer || !['coordinator','executor','reviewer'].every(r=>roster.isPerson(selection,roles[r])))return 400;
     if(body.projectId!=null&&!activeProject(work,body.projectId))return 404;
     if(action==='team-create'){
       if(work.teams.length>=15)return 429;
-      work.teams.push({id:makeId(),name,projectId:body.projectId??null,durableOnly:true,roles:{coordinator:roles.coordinator,executor:roles.executor,reviewer:roles.reviewer},archived:false,cards:[]});
+      work.teams.push({id:makeId(),name,projectId:body.projectId??null,durableOnly:true,agentRoster:selection.agentRoster,roles:{coordinator:roles.coordinator,executor:roles.executor,reviewer:roles.reviewer},archived:false,cards:[]});
     }else{
       if(!team || team.archived)return 404;
       if(team.projectId&&body.projectId!=null&&team.projectId!==body.projectId)return 409;
@@ -162,8 +164,8 @@ function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
     if(!title || !note || !['review',soloMode].includes(mode))return 400;
     const solo=mode===soloMode;
     if(solo){
-      if(team.roles?.coordinator!=='julia'||body.assignee!=='julia'||body.reviewer!=null)return 400;
-    }else if(!people.has(body.assignee)||!people.has(body.reviewer)||body.assignee===body.reviewer)return 400;
+      if(!roster.isAgent(team,'julia')||team.roles?.coordinator!=='julia'||body.assignee!=='julia'||body.reviewer!=null)return 400;
+    }else if(!roster.canAssign(team,body.assignee,'executor')||!roster.canAssign(team,body.reviewer,'reviewer')||body.assignee===body.reviewer)return 400;
     const unlockAfter=body.unlockAfter||null;
     if(unlockAfter&&!milestones(work,team.id).some(m=>m.id===unlockAfter))return 400;
     if(team.cards.length>=24)return 429;
@@ -290,7 +292,7 @@ function viewWorkspace(work,pilotRows,at,guest=null) {
   return {now:at,projects:visibleProjects(work,guest),...(guest?{access:'guest',actor:guest.id,guestCanContribute:guest.role==='contributor'}:{}),teams:[
     ...(!guest?[{id:'pilot',name:'War Room · agentes e humanos',pilot:true,archived:false,roles:{coordinator:'julia',executor:'jorginho',reviewer:'omeguinha'},
       milestones:milestones(work,'pilot',pilotRows),cards:cards(pilotRows,true,'pilot')}]:[]),
-    ...work.teams.filter(t=>!guest||(!t.archived&&t.id===guest.teamId)).map(t=>({id:t.id,name:t.name,projectId:t.projectId??null,pendingEmergency:guest?0:meetings.list(work,t).filter(m=>m.urgent&&m.status!=='closed'&&m.notices?.some(n=>n.to==='diogo'&&n.state==='pending')).length,roles:t.roles,archived:t.archived,pagesReleases:guest?[]:t.pagesReleases??[],reserves:guest?{}:t.reserves??{},agentKeys:(guest?[]:t.agentKeys??[]).map(({id,role,slot,actor,expiresAt,revoked})=>({id,role,...(slot?{slot}:{}),actor,expiresAt,revoked})),milestones:t.archived?[]:milestones(work,t.id),cards:t.archived?[]:cards(t.cards,false,t.id,t)}))
+    ...work.teams.filter(t=>!guest||(!t.archived&&t.id===guest.teamId)).map(t=>({id:t.id,name:t.name,projectId:t.projectId??null,pendingEmergency:guest?0:meetings.list(work,t).filter(m=>m.urgent&&m.status!=='closed'&&m.notices?.some(n=>n.to==='diogo'&&n.state==='pending')).length,roles:t.roles,...(!guest?{agentRoster:roster.members(t).map(({id,label,active})=>({id,label,active}))}:{}),archived:t.archived,pagesReleases:guest?[]:t.pagesReleases??[],reserves:guest?{}:t.reserves??{},agentKeys:(guest?[]:t.agentKeys??[]).map(({id,role,slot,actor,expiresAt,revoked})=>({id,role,...(slot?{slot}:{}),actor,expiresAt,revoked})),milestones:t.archived?[]:milestones(work,t.id),cards:t.archived?[]:cards(t.cards,false,t.id,t)}))
   ]};
 }
 function mint(key,at) {
