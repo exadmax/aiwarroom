@@ -313,6 +313,87 @@ const chatLog=$('project-chat-log');
 const chatForm=$('project-chat-form');
 const chatSend=chatForm.querySelector('button');
 const chatInput=chatForm.querySelector('textarea');
+const mediaArea=$('project-media');
+const mediaJoin=$('project-media-join');
+const mediaLeave=$('project-media-leave');
+const mediaMic=$('project-media-mic');
+const mediaCam=$('project-media-cam');
+const mediaHear=$('project-media-hear');
+const mediaStatus=$('project-media-status');
+const mediaTracks=$('project-media-tracks');
+const mediaSelf=$('project-media-self');
+let callState=null,mediaSdkPromise;
+function mediaSdk(){
+ if(!mediaSdkPromise)mediaSdkPromise=new Promise((ok,fail)=>{
+  const script=document.createElement('script');script.src='/livekit-sdk.js';script.async=true;
+  const failed=()=>{script.remove();fail(new Error('SDK indisponível'));};
+  script.onload=()=>window.LivekitClient?ok(window.LivekitClient):failed();
+  script.onerror=failed;document.head.append(script);
+ }).catch(e=>{mediaSdkPromise=null;throw e;});
+ return mediaSdkPromise;
+}
+function paintMedia(){
+ const c=callState, connected=c?.connected===true;
+ mediaJoin.hidden=Boolean(c);mediaLeave.hidden=!c;
+ mediaMic.hidden=mediaCam.hidden=!connected;
+ mediaHear.hidden=!connected||c.room.canPlaybackAudio;
+ mediaMic.disabled=mediaCam.disabled=Boolean(c?.busy);
+ mediaMic.textContent=connected&&c.room.localParticipant.isMicrophoneEnabled?'Desligar microfone':'Ligar microfone';
+ mediaCam.textContent=connected&&c.room.localParticipant.isCameraEnabled?'Desligar câmera':'Ligar câmera';
+}
+function endMedia(message=''){
+ const old=callState;callState=null;
+ if(old?.preview)old.preview.detach().forEach(e=>e.remove());
+ for(const t of old?.tracks??[])t.detach().forEach(e=>e.remove());
+ if(old?.room)void old.room.disconnect().catch(()=>{});
+ mediaTracks.replaceChildren();mediaSelf.replaceChildren();mediaStatus.textContent=message;paintMedia();
+}
+mediaJoin.onclick=async()=>{
+ const chat=chatState;
+ if(!data?.mediaAvailable||!chat?.roomId||callState)return;
+ const c={room:null,connected:false,busy:false,tracks:new Set(),preview:null};
+ callState=c;mediaStatus.textContent='Conectando à chamada com microfone e câmera desligados…';paintMedia();
+ try{
+  const sdk=await mediaSdk();
+  if(callState!==c||chatState!==chat)return;
+  const {url,token}=await api('project-media',{projectId:chat.projectId,roomId:chat.roomId,clientId:chat.clientId});
+  if(callState!==c||chatState!==chat)return;
+  const room=new sdk.Room({adaptiveStream:true,dynacast:true,publishDefaults:{stopMicTrackOnMute:true}});
+  c.room=room;
+  room.on(sdk.RoomEvent.TrackSubscribed,(track)=>{
+   if(callState!==c||![sdk.Track.Kind.Audio,sdk.Track.Kind.Video].includes(track.kind))return;
+   c.tracks.add(track);const node=track.attach();mediaTracks.append(node);
+  }).on(sdk.RoomEvent.TrackUnsubscribed,track=>{
+   c.tracks.delete(track);track.detach().forEach(e=>e.remove());
+  }).on(sdk.RoomEvent.Disconnected,()=>{
+   if(callState===c)endMedia('Chamada encerrada.');
+  }).on(sdk.RoomEvent.AudioPlaybackStatusChanged,()=>{if(callState===c)paintMedia();});
+  await room.connect(url,token);
+  if(callState!==c||chatState!==chat){await room.disconnect();return;}
+  c.connected=true;mediaStatus.textContent='Na chamada. Você escolhe quando compartilhar áudio ou vídeo.';paintMedia();
+ }catch(_){if(callState===c)endMedia('Não foi possível entrar na chamada. O chat de texto continua funcionando.');}
+};
+mediaLeave.onclick=()=>endMedia('Você saiu da chamada.');
+mediaHear.onclick=()=>callState?.room?.startAudio().catch(()=>{mediaStatus.textContent='Seu navegador não conseguiu iniciar o áudio.';});
+const toggleMedia=(video)=>async()=>{
+ const c=callState;if(!c?.connected||c.busy)return;
+ c.busy=true;paintMedia();
+ const p=c.room.localParticipant;
+ const enabled=!(video?p.isCameraEnabled:p.isMicrophoneEnabled);
+ try{
+  if(video){
+   const pub=await p.setCameraEnabled(enabled);
+   c.preview?.detach().forEach(e=>e.remove());
+   if(callState===c){
+    c.preview=enabled?pub?.track:null;
+    if(c.preview){const node=c.preview.attach();node.muted=true;mediaSelf.append(node);}
+   }
+  }else await p.setMicrophoneEnabled(enabled);
+  if(callState!==c)await c.room.disconnect();
+ }catch(_){if(callState===c)mediaStatus.textContent=video?'Câmera indisponível ou sem permissão.':'Microfone indisponível ou sem permissão.';}
+ finally{c.busy=false;if(callState===c)paintMedia();}
+};
+mediaMic.onclick=toggleMedia(false);mediaCam.onclick=toggleMedia(true);
 const chatCall=(state,action,extra={},keepalive=false)=>fetch('/api/project-chat',{
  method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',keepalive,
  body:JSON.stringify({action,projectId:state.projectId,clientId:state.clientId,...(state.roomId?{roomId:state.roomId}:{}),...extra}),
@@ -321,7 +402,7 @@ const chatCall=(state,action,extra={},keepalive=false)=>fetch('/api/project-chat
  return r.json();
 });
 function leaveProjectChat(){
- const old=chatState;chatState=null;
+ const old=chatState;chatState=null;endMedia();mediaArea.hidden=true;
  clearTimeout(old?.timer);
  chatLog.replaceChildren();chatInput.value='';chatHint.textContent='';chatSend.disabled=true;
  if(old?.roomId)chatCall(old,'leave',{},true).catch(()=>{});
@@ -330,7 +411,7 @@ function paintProjectChat(state,room){
  if(state.at>room.serverTime)return;
  state.at=room.serverTime;state.roomId=room.roomId;
  chatHint.textContent=room.connections+' '+(room.connections===1?'conexão ativa':'conexões ativas')+'.';
- chatSend.disabled=false;
+ chatSend.disabled=false;mediaArea.hidden=!data?.mediaAvailable;
  const tip=room.messages.at(-1)?.id??'';
  if(state.last!==tip){
   state.last=tip;
@@ -349,7 +430,8 @@ async function chatTick(state){
   catch(e){
    if(chatState!==state)return;
    if([401,403,404,409].includes(e.status)){leaveProjectChat();chatHint.textContent=e.message;return;}
-   chatHint.textContent='Conexão interrompida. Tentando reconectar...';chatSend.disabled=true;
+   if(callState)endMedia('A chamada foi encerrada porque a conexão com o chat caiu.');
+   mediaArea.hidden=true;chatHint.textContent='Conexão interrompida. Tentando reconectar...';chatSend.disabled=true;
   }
  }
  if(chatState===state)state.timer=setTimeout(()=>chatTick(state),6000);

@@ -6,6 +6,7 @@ const {recordCost}=require('./card-cost');
 const guests=require('./human-guests');
 const meetings=require('./project-meetings');
 const chat=require('./project-chat');
+const media=require('./project-media');
 const {activeProject,editProject,visibleProjects}=require('./projects');
 const {registerRelease}=require('./pages-release');
 const budget=require('./card-stage-budget');
@@ -309,14 +310,22 @@ function activeSession(header,key,at) {
 }
 const cookie=(val,age)=>'__session='+val+'; Max-Age='+age+'; Path=/; Secure; HttpOnly; SameSite=Strict';
 const files = new Map([['/',['index.html','html']],['/app.js',['app.js','application/javascript']],['/style.css',['style.css','text/css']],['/agente.openapi.json',['agente.openapi.json','application/json']]]);
-function createHumanHandler({getDb,getConfig,now=Date.now,allowedOrigins=process.env.AIWARROOM_ALLOWED_ORIGINS,agentEndpoint=deployedAgentEndpoint()}) {
+function createHumanHandler({getDb,getConfig,now=Date.now,allowedOrigins=process.env.AIWARROOM_ALLOWED_ORIGINS,agentEndpoint=deployedAgentEndpoint(),getMediaConfig=media.readConfig}) {
   const origins=httpsOrigins(allowedOrigins);
   return async (req,res) => {
     res.set('Cache-Control','private, no-store');
     res.set('X-Content-Type-Options','nosniff');
     res.set('Referrer-Policy','no-referrer');
     res.set('X-Frame-Options','DENY');
-    res.set('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+    const mediaConfig=getMediaConfig();
+    const connect=mediaConfig?"https://*.livekit.cloud wss://*.livekit.cloud; media-src 'self' blob:":"";
+    res.set('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'"+(connect?' '+connect:'')+"; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+    res.set('Permissions-Policy',mediaConfig?"microphone=(self), camera=(self), display-capture=()":"microphone=(), camera=(), display-capture=()");
+    if(req.path==='/livekit-sdk.js'&&req.method==='GET'){
+      if(!mediaConfig)return res.status(404).json({error:'NOT_FOUND'});
+      try{return res.type('application/javascript').send(readFileSync(require.resolve('livekit-client'),'utf8'));}
+      catch{return res.status(503).json({error:'SDK_UNAVAILABLE'});}
+    }
     if(req.method==='GET' && files.has(req.path)){
       const [file,type]=files.get(req.path);
       const contents=readFileSync(join(__dirname,'human-static',file),'utf8');
@@ -356,6 +365,20 @@ function createHumanHandler({getDb,getConfig,now=Date.now,allowedOrigins=process
       if(req.path==='/api/logout'&&req.method==='POST'){res.set('Set-Cookie',cookie('',0));return res.json({ok:true});}
       const db=getDb(), w=db.doc('humanWarRoom/control'), p=db.doc('agentBridgeStaging/board');
       const empty=()=>({teams:[],comments:{}});
+      if(req.path==='/api/project-media'&&req.method==='POST'){
+        if(!owner)return res.status(403).json({error:'MEDIA_OWNER_ONLY'});
+        if(!mediaConfig)return res.status(404).json({error:'MEDIA_DISABLED'});
+        const projectId=req.body?.projectId;
+        if(typeof projectId!=='string'||!idPattern.test(projectId)||!media.requestValid(req.body))
+          return res.status(400).json({error:'MEDIA_INVALID_REQUEST'});
+        const grant=await db.runTransaction(async tx=>{
+          const work=(await tx.get(w)).data()??empty();
+          if(!activeProject(work,projectId))return null;
+          return media.checkPresence({db,tx,projectId,body:req.body,at:now()});
+        });
+        if(!grant)return res.status(409).json({error:'MEDIA_NOT_IN_CHAT'});
+        return res.json(await media.issueToken(mediaConfig,grant));
+      }
       if(req.path==='/api/project-chat'&&req.method==='POST'){
         if(!owner)return res.status(403).json({error:'CHAT_OWNER_ONLY'});
         const projectId=req.body?.projectId;
@@ -452,7 +475,7 @@ function createHumanHandler({getDb,getConfig,now=Date.now,allowedOrigins=process
       }
       if(req.path==='/api/board'&&req.method==='GET'){
         const [work,pilot]=await db.getAll(w,p);
-        return res.json({...viewWorkspace(work.data()??empty(),pilot.data()?.cards??[],at),agentEndpoint});
+        return res.json({...viewWorkspace(work.data()??empty(),pilot.data()?.cards??[],at),agentEndpoint,...(mediaConfig?{mediaAvailable:true}:{})});
       }
       if(req.path==='/api/action'&&req.method==='POST'&&req.body&&!Array.isArray(req.body)&&typeof req.body==='object'){
         const status=await db.runTransaction(async tx=>{
