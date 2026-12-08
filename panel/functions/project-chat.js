@@ -64,13 +64,13 @@ function editChat(stored,body,identity,at,makeId=randomUUID){
  return [200,view(room,at),changed];
 }
 
+const chatRef=(db,projectId)=>db.doc('warRoomProjectChat/'+createHash('sha256').update(projectId).digest('hex'));
 async function chatTransaction({db,tx,team,identity,body,at}){
- const projectKey=createHash('sha256').update(team.projectId).digest('hex');
- const ref=db.doc('warRoomProjectChat/'+projectKey);
+ const ref=chatRef(db,team.projectId);
  const before=(await tx.get(ref)).data();
  const [code,out,next]=editChat(before,body,identity,at);
  if(next===null&&before)tx.delete(ref);
  if(next)tx.set(ref,{...next,expiresAt:new Date(Math.max(...next.people.map(x=>x.until)))});
  return [code,out];
 }
-module.exports={chatTeam,ownerChat,agentChat,editChat,chatTransaction,leaseMs};
+module.exports={chatTeam,ownerChat,agentChat,editChat,chatTransaction,chatRef,leaseMs};
