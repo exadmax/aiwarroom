@@ -7,6 +7,7 @@ const guests=require('./human-guests');
 const meetings=require('./project-meetings');
 const chat=require('./project-chat');
 const media=require('./project-media');
+const invites=require('./project-invites');
 const {activeProject,editProject,visibleProjects}=require('./projects');
 const {registerRelease}=require('./pages-release');
 const budget=require('./card-stage-budget');
@@ -309,7 +310,7 @@ function activeSession(header,key,at) {
     && equal(m[3],createHmac('sha256',key).update(m[1]+'.'+m[2]).digest('base64url')));
 }
 const cookie=(val,age)=>'__session='+val+'; Max-Age='+age+'; Path=/; Secure; HttpOnly; SameSite=Strict';
-const files = new Map([['/',['index.html','html']],['/app.js',['app.js','application/javascript']],['/style.css',['style.css','text/css']],['/agente.openapi.json',['agente.openapi.json','application/json']]]);
+const files = new Map([['/sala',['project-guest.html','html']],['/project-guest.js',['project-guest.js','application/javascript']],['/',['index.html','html']],['/app.js',['app.js','application/javascript']],['/style.css',['style.css','text/css']],['/agente.openapi.json',['agente.openapi.json','application/json']]]);
 function createHumanHandler({getDb,getConfig,now=Date.now,allowedOrigins=process.env.AIWARROOM_ALLOWED_ORIGINS,agentEndpoint=deployedAgentEndpoint(),getMediaConfig=media.readConfig}) {
   const origins=httpsOrigins(allowedOrigins);
   return async (req,res) => {
@@ -359,12 +360,49 @@ function createHumanHandler({getDb,getConfig,now=Date.now,allowedOrigins=process
         }
         return res.status(401).json({error:'LOGIN_FAILED'});
       }
+      const guestRoute=/^\/api\/project-guest\/(redeem|chat|media)$/.exec(req.path);
+      if(guestRoute&&req.method==='POST'){
+        const action=guestRoute[1], body=req.body;
+        const cap=invites.parseCapability(action==='redeem'?body?.inviteToken:body?.session);
+        if(!cap)return res.status(410).json({error:'INVITE_ENDED'});
+        if(action==='media'&&!mediaConfig)return res.status(404).json({error:'MEDIA_DISABLED'});
+        const db=getDb(), workspace=db.doc('humanWarRoom/control');
+        const [code,out]=await db.runTransaction(async tx=>{
+          const work=(await tx.get(workspace)).data();
+          const project=(work?.projects??[]).find(p=>!p.archived&&typeof p.id==='string'&&chat.projectKey(p.id)===cap.projectKey);
+          if(!project)return [410,{error:'INVITE_ENDED'}];
+          const ref=chat.chatRef(db,project.id), room=(await tx.get(ref)).data(), tick=now();
+          if(action==='media'){
+            const identity=invites.mediaGrant(room,project.id,cap,body,tick);
+            const grant=identity?media.participantGrant({...identity,name:identity.name+' · convidado externo',at:tick}):null;
+            return grant?[200,grant]:[410,{error:'INVITE_ENDED'}];
+          }
+          const [code,out,next]=action==='redeem'?invites.redeem(room,cap,body,tick):invites.publicEdit(room,cap,body,tick);
+          chat.persistRoom(tx,ref,room,next);
+          return [code,action==='redeem'&&code===201?{...out,mediaAvailable:Boolean(mediaConfig)}:out];
+        });
+        return res.status(code).json(action==='media'&&code===200?await media.issueToken(mediaConfig,out):out);
+      }
       const owner=activeSession(req.get('Cookie'),cfg.key,at);
       const guestId=owner?null:guests.guestId(req.get('Cookie'),cfg.key,at);
       if(!owner&&!guestId)return res.status(401).json({error:'UNAUTHENTICATED'});
       if(req.path==='/api/logout'&&req.method==='POST'){res.set('Set-Cookie',cookie('',0));return res.json({ok:true});}
       const db=getDb(), w=db.doc('humanWarRoom/control'), p=db.doc('agentBridgeStaging/board');
       const empty=()=>({teams:[],comments:{}});
+      if(req.path==='/api/project-invites'&&req.method==='POST'){
+        if(!owner)return res.status(403).json({error:'INVITE_OWNER_ONLY'});
+        const projectId=req.body?.projectId;
+        if(typeof projectId!=='string'||!idPattern.test(projectId))return res.status(400).json({error:'INVALID_PROJECT'});
+        const [code,out]=await db.runTransaction(async tx=>{
+          const work=(await tx.get(w)).data()??empty();
+          if(!activeProject(work,projectId))return [404,{error:'CHAT_PROJECT_NOT_FOUND'}];
+          const ref=chat.chatRef(db,projectId), room=(await tx.get(ref)).data();
+          const [code,out,next]=invites.ownerEdit(room,req.body,chat.projectKey(projectId),now());
+          chat.persistRoom(tx,ref,room,next);
+          return [code,out];
+        });
+        return res.status(code).json(out);
+      }
       if(req.path==='/api/project-media'&&req.method==='POST'){
         if(!owner)return res.status(403).json({error:'MEDIA_OWNER_ONLY'});
         if(!mediaConfig)return res.status(404).json({error:'MEDIA_DISABLED'});

@@ -394,6 +394,57 @@ const toggleMedia=(video)=>async()=>{
  finally{c.busy=false;if(callState===c)paintMedia();}
 };
 mediaMic.onclick=toggleMedia(false);mediaCam.onclick=toggleMedia(true);
+const invitePanel=$('project-invites');
+const inviteList=$('project-invite-list');
+const inviteStatus=$('project-invite-status');
+const inviteLink=$('project-invite-link');
+const inviteCopy=$('project-invite-copy');
+function clearInvites(){
+ invitePanel.hidden=true;invitePanel.open=false;inviteLink.value='';
+ inviteLink.hidden=inviteCopy.hidden=true;inviteList.replaceChildren();inviteStatus.textContent='';
+}
+function inviteCall(state,action,extra={}){
+ return api('project-invites',{projectId:state.projectId,roomId:state.roomId,clientId:state.clientId,action,...extra});
+}
+function paintInvites(state,rows){
+ const labels={open:'Aguardando entrada',joined:'Convite usado',expired:'Expirado',revoked:'Revogado'};
+ inviteList.replaceChildren(...rows.map((item,i)=>{
+  const li=el('li');li.append(el('span','Convite '+(i+1)+' · '+labels[item.state]));
+  if(['open','joined'].includes(item.state)){
+   const b=el('button','Revogar');b.type='button';li.append(' ',b);
+   b.onclick=async()=>{
+    b.disabled=true;
+    try{const out=await inviteCall(state,'revoke',{inviteId:item.id});if(chatState===state){inviteLink.value='';inviteLink.hidden=inviteCopy.hidden=true;inviteStatus.textContent='Convite revogado.';paintInvites(state,out.invites);}}
+    catch(e){if(chatState===state)inviteStatus.textContent=e.message;}
+    finally{b.disabled=false;}
+   };
+  }
+  return li;
+ }));
+}
+invitePanel.addEventListener('toggle',async()=>{
+ const state=chatState;if(!state?.roomId||!invitePanel.open)return;
+ try{const out=await inviteCall(state,'list');if(chatState===state)paintInvites(state,out.invites);}
+ catch(e){if(chatState===state)inviteStatus.textContent=e.message;}
+});
+$('project-invite-create').onclick=async(e)=>{
+ const state=chatState;if(!state?.roomId)return;
+ e.currentTarget.disabled=true;const button=e.currentTarget;
+ try{
+  const out=await inviteCall(state,'create');if(chatState!==state)return;
+  const link=new URL('/sala',location.href);
+  link.hash='convite='+out.inviteToken;
+  inviteLink.value=link.href;inviteLink.hidden=inviteCopy.hidden=false;
+  inviteStatus.textContent='Válido por 10 minutos e para uma única entrada. Só compartilhe com o convidado desejado.';
+  paintInvites(state,out.invites);
+ }catch(err){if(chatState===state)inviteStatus.textContent=err.message;}
+ finally{button.disabled=false;}
+};
+inviteCopy.onclick=async()=>{
+ if(!inviteLink.value)return;
+ try{await navigator.clipboard.writeText(inviteLink.value);inviteStatus.textContent='Link copiado.';}
+ catch{inviteLink.focus();inviteLink.select();inviteStatus.textContent='Selecione e copie o link.';}
+};
 const chatCall=(state,action,extra={},keepalive=false)=>fetch('/api/project-chat',{
  method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',keepalive,
  body:JSON.stringify({action,projectId:state.projectId,clientId:state.clientId,...(state.roomId?{roomId:state.roomId}:{}),...extra}),
@@ -402,7 +453,7 @@ const chatCall=(state,action,extra={},keepalive=false)=>fetch('/api/project-chat
  return r.json();
 });
 function leaveProjectChat(){
- const old=chatState;chatState=null;endMedia();mediaArea.hidden=true;
+ const old=chatState;chatState=null;endMedia();mediaArea.hidden=true;clearInvites();
  clearTimeout(old?.timer);
  chatLog.replaceChildren();chatInput.value='';chatHint.textContent='';chatSend.disabled=true;
  if(old?.roomId)chatCall(old,'leave',{},true).catch(()=>{});
@@ -411,13 +462,13 @@ function paintProjectChat(state,room){
  if(state.at>room.serverTime)return;
  state.at=room.serverTime;state.roomId=room.roomId;
  chatHint.textContent=room.connections+' '+(room.connections===1?'conexão ativa':'conexões ativas')+'.';
- chatSend.disabled=false;mediaArea.hidden=!data?.mediaAvailable;
+ chatSend.disabled=false;mediaArea.hidden=!data?.mediaAvailable;invitePanel.hidden=false;
  const tip=room.messages.at(-1)?.id??'';
  if(state.last!==tip){
   state.last=tip;
   chatLog.replaceChildren(...(room.messages.length?room.messages.map(m=>{
    const node=el('li');
-   node.append(el('strong',m.label+(m.kind==='agent'?' · agente':'')+' · '+time(m.at)),el('p',m.text));
+   node.append(el('strong',m.label+(m.kind==='agent'?' · agente':m.kind==='external'?' · convidado externo':'')+' · '+time(m.at)),el('p',m.text));
    return node;
   }):[el('li','Nenhuma mensagem nesta sessão.')]));
   chatLog.scrollTop=chatLog.scrollHeight;

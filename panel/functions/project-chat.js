@@ -23,7 +23,7 @@ function editChat(stored,body,identity,at,makeId=randomUUID){
  if(body.action!=='join'&&(typeof body.roomId!=='string'||!uuid.test(body.roomId)))
    return result(400,'CHAT_INVALID_ROOM');
  const people=(stored?.people??[]).filter(p=>p.until>at);
- const room=people.length?{id:stored.id,people,messages:stored.messages}:null;
+ const room=people.length?{id:stored.id,people,messages:stored.messages,...(stored.invites?{invites:stored.invites}:{})}:null;
  const reset=stored&&!room?null:undefined; // delete the expired document without serving its content
  const changed=room&&people.length!==stored.people.length?room:reset;
  if(body.action==='join'){
@@ -64,13 +64,17 @@ function editChat(stored,body,identity,at,makeId=randomUUID){
  return [200,view(room,at),changed];
 }
 
-const chatRef=(db,projectId)=>db.doc('warRoomProjectChat/'+createHash('sha256').update(projectId).digest('hex'));
+const projectKey=projectId=>createHash('sha256').update(projectId).digest('hex');
+const chatRef=(db,projectId)=>db.doc('warRoomProjectChat/'+projectKey(projectId));
+function persistRoom(tx,ref,before,next){
+ if(next===null&&before)tx.delete(ref);
+ if(next)tx.set(ref,{...next,expiresAt:new Date(Math.max(...next.people.map(x=>x.until)))});
+}
 async function chatTransaction({db,tx,team,identity,body,at}){
  const ref=chatRef(db,team.projectId);
  const before=(await tx.get(ref)).data();
  const [code,out,next]=editChat(before,body,identity,at);
- if(next===null&&before)tx.delete(ref);
- if(next)tx.set(ref,{...next,expiresAt:new Date(Math.max(...next.people.map(x=>x.until)))});
+ persistRoom(tx,ref,before,next);
  return [code,out];
 }
-module.exports={chatTeam,ownerChat,agentChat,editChat,chatTransaction,chatRef,leaseMs};
+module.exports={chatTeam,ownerChat,agentChat,editChat,chatTransaction,chatRef,projectKey,persistRoom,leaseMs};

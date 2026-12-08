@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>Sala de chat · AI War Room</title><link rel="stylesheet" href="/style.css">
+<script defer src="/project-guest.js"></script></head>
+<body><main class="guest-chat"><p class="eyebrow">CONVITE EXTERNO</p><h1>Sala de chat</h1>
+<p>Este convite abre somente a conversa desta sala, sem acesso ao quadro do projeto.</p>
+<form id="guest-join" hidden><label>Como quer aparecer na conversa?<input name="displayName" minlength="1" maxlength="48" autocomplete="off" required></label><button class="primary">Entrar na sala</button></form>
+<p id="guest-status" role="status"></p>
+<section id="guest-room" hidden><ol id="project-chat-log" aria-label="Mensagens da sala" aria-live="polite"></ol>
+<form id="guest-send"><label>Mensagem<textarea maxlength="1000" required></textarea></label><button class="primary">Enviar</button></form>
+<section id="project-media" aria-label="Chamada de áudio e vídeo" hidden><div class="actions"><button id="guest-media-join">Entrar na chamada</button><button id="guest-media-leave" hidden>Sair da chamada</button><button id="guest-media-mic" hidden>Ligar microfone</button><button id="guest-media-cam" hidden>Ligar câmera</button><button id="guest-media-hear" hidden>Ouvir áudio</button></div><p id="project-media-status" role="status"></p><div id="project-media-tracks" aria-label="Áudio e vídeo na chamada"></div></section>
+<button id="project-chat-leave">Sair da sala</button></section></main></body></html>
