@@ -69,7 +69,7 @@ function render(){
  }));choices.value=selected;
  $('roles').textContent='Coordenação: '+display(team.roles.coordinator)+' · Execução: '+display(team.roles.executor)+' · Revisão: '+display(team.roles.reviewer);
  $('scope').textContent=team.pilot?'Quadro dos agentes. Você pode comentar e assumir cards disponíveis.':team.archived?'Time arquivado, sem alterações até restaurar.':'Quadro deste time. Papéis podem ser humanos ou agentes; a entrega só é concluída com revisão independente. Conecte o agente ao papel para enviar cards deste time. O piloto permanece separado.';
- $('projects-admin').hidden=isGuest();$('team-meetings').hidden=!team.projectId||team.archived;$('humanaccess').hidden=isGuest()||team.pilot||team.archived;$('newteam').hidden=isGuest();$('agentkeys').hidden=isGuest()||team.pilot||team.archived;$('newcard').hidden=isGuest()||team.pilot||team.archived;$('newsolo').hidden=isGuest()||team.pilot||team.archived||team.roles.coordinator!=='julia';$('editteam').hidden=isGuest()||team.pilot||team.archived;$('archive').hidden=isGuest()||team.pilot||team.archived;$('restore').hidden=isGuest()||!team.archived;
+ $('projects-admin').hidden=isGuest();$('team-meetings').hidden=!team.projectId||team.archived;$('humanaccess').hidden=isGuest()||team.pilot||team.archived;$('newteam').hidden=isGuest();$('agentkeys').hidden=isGuest()||team.pilot||team.archived;$('reserve-policy').hidden=isGuest()||team.pilot||team.archived;$('newcard').hidden=isGuest()||team.pilot||team.archived;$('newsolo').hidden=isGuest()||team.pilot||team.archived||team.roles.coordinator!=='julia';$('editteam').hidden=isGuest()||team.pilot||team.archived;$('archive').hidden=isGuest()||team.pilot||team.archived;$('restore').hidden=isGuest()||!team.archived;
  renderActivity(team);
  renderRoadmap(team);
  $('board').replaceChildren(...(team.archived?[]:lanes.map(([state,label])=>{
@@ -217,6 +217,11 @@ function openCard(t,c){
  }
  const actions=el('div',undefined,'actions');d.append(actions);
  if(c.takeoverStage){const b=el('button',c.takeoverStage==='review'?'Assumir revisao vencida':'Assumir execucao vencida');b.onclick=()=>submitForm(dlg('Assumir etapa sem previsao'),'Confirmar',[field('Motivo','reason','','textarea')],(v,btn)=>mutate({...v,action:'take-overdue',teamId:t.id,cardId:c.id},btn));actions.append(b);}
+ if(c.reserveCandidate){
+  const b=el('button','Repassar etapa vencida a '+display(c.reserveCandidate.actor));
+  b.onclick=()=>{const panel=dlg('Repassar etapa vencida');panel.append(el('p','O responsável anterior perde acesso à etapa pelo War Room. A revisão continua independente.'));submitForm(panel,'Confirmar repasse',[],(_,btn)=>mutate({action:'reserve-transfer',teamId:t.id,cardId:c.id},btn));};
+  actions.append(b);
+ }
  if(c.canReleaseGuest){const b=el('button','Devolver card ao executor do time');b.onclick=()=>mutate({action:'guest-release',teamId:t.id,cardId:c.id},b);actions.append(b);}
  if(c.canTake){const b=el('button','Assumir este card','primary');b.onclick=()=>mutate({action:'take',teamId:t.id,cardId:c.id},b);actions.append(b);}
  if(c.canMove){for(const [status,label] of lanes.slice(0,3)){if(status===c.status)continue;const b=el('button','Mover para '+label);b.onclick=()=>mutate({action:'move',teamId:t.id,cardId:c.id,status},b);actions.append(b);}}
@@ -318,12 +323,25 @@ async function humanAccess(team){
 }
 $('humanaccess').onclick=()=>humanAccess(current()).catch(e=>showNotice(e.message));
 $('agentkeys').onclick=()=>keysFor(current());
+$('reserve-policy').onclick=()=>{
+ const team=current(),d=dlg('Reservas por papel');
+ d.append(el('p','Primeiro o titular. Só repasse para reserva com disponibilidade declarada, custo dentro do teto e credencial do papel já conectada.'));
+ for(const [stage,label] of [['execute','Execução'],['review','Revisão']]){
+  const policy=team.reserves?.[stage];
+  d.append(el('h3',label),el('p',policy?display(policy.actor)+' / até '+time(policy.readyUntil):'Nenhuma reserva'));
+  const members=Object.fromEntries(Object.entries(names).filter(([id])=>id!=='diogo'&&id!==team.roles[stage==='execute'?'executor':'reviewer']));
+  submitForm(d,'Salvar reserva',[
+   choiceField('Agente','actor',members),field('Disponibilidade (minutos, até 720)','readyMinutes','60'),field('Estimativa em créditos','creditEstimate','0'),field('Teto de créditos','creditCap','0')
+  ],(v,b)=>mutate({action:'reserve-policy',teamId:team.id,stage,actor:v.actor,readyMinutes:Number(v.readyMinutes),creditEstimate:v.creditEstimate.trim()?Number(v.creditEstimate):null,creditCap:v.creditCap.trim()?Number(v.creditCap):null},b));
+  if(policy)submitForm(d,'Remover reserva',[],(_,b)=>mutate({action:'reserve-policy',teamId:team.id,stage,actor:null},b));
+ }
+};
 function keysFor(team){
  const d=dlg('Conectar agentes a '+team.name);
  d.append(el('p','Use uma credencial separada por papel e time. A chave só aparece ao criar. Cole no campo seguro do cliente do agente.'));
  const endpoint=data?.agentEndpoint??'use a URL da função agentWarRoom do seu projeto';
- for(const [role,label] of [['executor','Execução'],['reviewer','Revisão'],...(team.roles.coordinator==='julia'?[['solo','Júlia (solo)']]:[])]){
-  const actor=role==='solo'?'julia':team.roles[role];const old=(team.agentKeys??[]).find(x=>!x.revoked&&x.role===role&&x.expiresAt>Date.now());
+ for(const [role,label] of [['executor','Execução'],['reviewer','Revisão'],...(team.roles.coordinator==='julia'?[['solo','Júlia (solo)']]:[]),...(team.reserves?.execute?[['reserve-executor','Reserva de execução']]:[]),...(team.reserves?.review?[['reserve-reviewer','Reserva de revisão']]:[])]){
+  const actor=role==='reserve-executor'?team.reserves.execute.actor:role==='reserve-reviewer'?team.reserves.review.actor:role==='solo'?'julia':team.roles[role];const old=(team.agentKeys??[]).find(x=>!x.revoked&&(x.slot??x.role)===role&&x.expiresAt>Date.now());
   d.append(el('h3',label+': '+display(actor)));
   if(old){const b=el('button','Revogar chave');b.onclick=async()=>{b.disabled=true;try{await api('agent-keys',{action:'revoke',teamId:team.id,keyId:old.id});await refresh();keysFor(current());}catch(e){d.append(el('p',e.message));}finally{b.disabled=false;}};d.append(b);continue;}
   if(actor==='diogo')continue;

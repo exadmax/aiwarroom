@@ -10,7 +10,8 @@ const budget=require('./card-stage-budget');
 const {timeline}=require('./card-timeline');
 const {isSolo,mode:soloMode}=require('./solo-card');
 const {evidenceRoute}=require('./card-evidence');
-const {keyAdmin}=require('./agent-durable');
+const {keyAdmin,activeKey}=require('./agent-durable');
+const reserve=require('./stage-reserve');
 const {introductionRepository,forHuman}=require('./introduction');
 const {milestones,isMilestoneBlocked}=require('./milestones');
 function httpsOrigins(raw){
@@ -128,6 +129,7 @@ function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
     work.milestoneAcceptances??={};work.milestoneAcceptances[teamId]??={};
     work.milestoneAcceptances[teamId][m.id]={proof,at,by:'diogo'};return 200;
   }
+  if(action==='reserve-policy')return !team||team.archived?404:reserve.configure(team,body,at);
   if(['project-create','project-edit','project-archive','project-restore'].includes(action))return editProject(work,body,makeId);
   if(action==='team-create' || action==='team-edit'){
     const name=clean(body.name,70);
@@ -171,6 +173,7 @@ function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
   const rows=pilot?pilotRows:team&&!team.archived?team.cards:null;
   const card=rows?.find(c=>c.id===cardId);
   if(!card)return 404;
+  if(action==='reserve-transfer')return !pilot&&!isMilestoneBlocked(team,card,work)&&reserve.transfer(team,card,at,activeKey)?200:409;
   if(action==='guest-release'){
     if(pilot||!/^g-[a-f0-9]{32}$/.test(card.assignee??'')||guests.lookup(work,card.assignee,at)||
      !['queued','working','waiting'].includes(card.status)||!team.roles?.executor||team.roles.executor===card.reviewer)return 409;
@@ -267,13 +270,13 @@ function viewWorkspace(work,pilotRows,at,guest=null) {
     const view=cardView(c,pilot,at);
     if(guest)Object.assign(view,guestActions(c,guest,at));
     if(!pilot&&isMilestoneBlocked(team,c,work))Object.assign(view,{blocked:true,canTake:false,canMove:false,canSubmit:false,canReview:false,takeoverStage:null});
-    return {...view,timeline:timeline(c,view),costRecords:pilot||guest?[]:c.costRecords??[],canReleaseGuest:!guest&&!pilot&&/^g-[a-f0-9]{32}$/.test(c.assignee??'')&&!guests.lookup(work,c.assignee,at)&&['queued','working','waiting'].includes(c.status)&&!!team?.roles?.executor&&team.roles.executor!==c.reviewer,unlockAfter:c.unlockAfter??null,
+    return {...view,timeline:timeline(c,view),costRecords:pilot||guest?[]:c.costRecords??[],reserveCandidate:!guest&&!pilot&&!view.blocked?reserve.candidate(team,c,at,activeKey):null,canReleaseGuest:!guest&&!pilot&&/^g-[a-f0-9]{32}$/.test(c.assignee??'')&&!guests.lookup(work,c.assignee,at)&&['queued','working','waiting'].includes(c.status)&&!!team?.roles?.executor&&team.roles.executor!==c.reviewer,unlockAfter:c.unlockAfter??null,
     description: c.note ?? c.text ?? '',
     comments:work.comments[id+'_'+c.id]??[]};});
   return {now:at,projects:visibleProjects(work,guest),...(guest?{access:'guest',actor:guest.id,guestCanContribute:guest.role==='contributor'}:{}),teams:[
     ...(!guest?[{id:'pilot',name:'War Room · agentes e humanos',pilot:true,archived:false,roles:{coordinator:'julia',executor:'jorginho',reviewer:'omeguinha'},
       milestones:milestones(work,'pilot',pilotRows),cards:cards(pilotRows,true,'pilot')}]:[]),
-    ...work.teams.filter(t=>!guest||(!t.archived&&t.id===guest.teamId)).map(t=>({id:t.id,name:t.name,projectId:t.projectId??null,roles:t.roles,archived:t.archived,agentKeys:(guest?[]:t.agentKeys??[]).map(({id,role,actor,expiresAt,revoked})=>({id,role,actor,expiresAt,revoked})),milestones:t.archived?[]:milestones(work,t.id),cards:t.archived?[]:cards(t.cards,false,t.id,t)}))
+    ...work.teams.filter(t=>!guest||(!t.archived&&t.id===guest.teamId)).map(t=>({id:t.id,name:t.name,projectId:t.projectId??null,roles:t.roles,archived:t.archived,reserves:guest?{}:t.reserves??{},agentKeys:(guest?[]:t.agentKeys??[]).map(({id,role,slot,actor,expiresAt,revoked})=>({id,role,...(slot?{slot}:{}),actor,expiresAt,revoked})),milestones:t.archived?[]:milestones(work,t.id),cards:t.archived?[]:cards(t.cards,false,t.id,t)}))
   ]};
 }
 function mint(key,at) {
