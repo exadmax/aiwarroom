@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const names={diogo:'Diogo · humano',julia:'Júlia · agente',jorginho:'Jorginho · agente',omeguinha:'Omeguinha · agente'};
-const events={delivery_attempted:'Tentativa de aviso registrada',coordination_assigned:"Coordenacao assumida por Julia",human_overdue_takeover:"Etapa vencida assumida por humano",received:"Recebimento confirmado",solo_queued:"Transferido para solo",solo_restored:"Restaurado ao fluxo comum",solo_completed:'Concluído em modo solo',progress:'Atualizou o progresso',created:'Criado',moved:'Movido',claimed:'Assumido',human_claimed:'Assumido por humano',delivered:'Enviado à revisão',approved:'Aprovado',returned:'Devolvido',dependency_approved:'Dependência liberada',fallback_assigned:'Responsável substituído',eta_requested:'Previsão solicitada',owner_unavailable:'Responsável indisponível',eta_received:'Previsão recebida'};
+const events={coordination_held:'Bloqueio registrado',coordination_resumed:'Bloqueio removido',delivery_attempted:'Tentativa de aviso registrada',coordination_assigned:"Coordenacao assumida por Julia",human_overdue_takeover:"Etapa vencida assumida por humano",received:"Recebimento confirmado",solo_queued:"Transferido para solo",solo_restored:"Restaurado ao fluxo comum",solo_completed:'Concluído em modo solo',progress:'Atualizou o progresso',created:'Criado',moved:'Movido',claimed:'Assumido',human_claimed:'Assumido por humano',delivered:'Enviado à revisão',approved:'Aprovado',returned:'Devolvido',dependency_approved:'Dependência liberada',fallback_assigned:'Responsável substituído',eta_requested:'Previsão solicitada',owner_unavailable:'Responsável indisponível',eta_received:'Previsão recebida'};
 const lanes=[['queued','A fazer'],['working','Em andamento'],['waiting','Aguardando'],['review','Em revisão'],['done','Concluído']];
 let data,selected='pilot',pending=false,showIntro=false;
 const el=(tag,text,cls)=>{const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(cls)x.className=cls;return x;};
@@ -87,7 +87,7 @@ function render(){
  }
  renderRoadmap(team);
  $('board').replaceChildren(...(team.archived?[]:lanes.map(([state,label])=>{
-  const lane=el('section',undefined,'lane');const cards=team.cards.filter(c=>(c.blocked||c.expired||c.timeline?.waiting==='connection'||c.timeline?.waiting==='blocked_person'||c.timeline?.humanRequest||c.deadline?.state==='unavailable'||c.status==='review'&&!c.reviewer?'waiting':c.status)===state);
+  const lane=el('section',undefined,'lane');const cards=team.cards.filter(c=>(c.blocked||c.expired||c.timeline?.coordinationHold||c.timeline?.waiting==='connection'||c.timeline?.waiting==='blocked_person'||c.timeline?.humanRequest||c.deadline?.state==='unavailable'||c.status==='review'&&!c.reviewer?'waiting':c.status)===state);
   const heading=el('h2',label);heading.append(el('span',String(cards.length)));lane.append(heading);
   if(!cards.length)lane.append(el('p','Sem cards','empty'));
   for(const c of cards){
@@ -220,7 +220,8 @@ function openCard(t,c){
  if(flow){
   if(flow.responsible)d.append(el('p','Responsável pela etapa: '+display(flow.responsible)));
   const reasons={human_decision:'Aguardando decis\u00e3o humana',human_approval:'Aguardando autoriza\u00e7\u00e3o humana',human_access:'Aguardando acesso que s\u00f3 o dono pode liberar',blocked_person:'Aguardando uma pessoa',connection:'Aguardando conex\u00e3o',dependency:'Aguardando dependência',expired:'Piloto encerrado',unavailable:'Responsável indisponível',person:'Aguardando previsão do responsável',reviewer:'Aguardando revisor',unspecified:'Aguardando: motivo não registrado'};
-  if(flow.waiting)d.append(el('p',reasons[flow.waiting],'flag'));
+  if(flow.coordinationHold)d.append(el('p','Aguardando: '+flow.coordinationHold.text,'flag'));
+  if(flow.waiting&&flow.waiting!=='coordination')d.append(el('p',reasons[flow.waiting],'flag'));
   const list=el('ol'),box=el('details');box.append(el('summary','Linha do tempo do card'));
   if(!flow.history.some(e=>e.event==='delivery_attempted'))box.append(el('p','Nenhuma tentativa de aviso no histórico disponível.'));
   for(const e of [...flow.history].reverse()){
@@ -235,6 +236,10 @@ function openCard(t,c){
   const b=el('button','Repassar etapa vencida a '+display(c.reserveCandidate.actor));
   b.onclick=()=>{const panel=dlg('Repassar etapa vencida');panel.append(el('p','O responsável anterior perde acesso à etapa pelo War Room. A revisão continua independente.'));submitForm(panel,'Confirmar repasse',[],(_,btn)=>mutate({action:'reserve-transfer',teamId:t.id,cardId:c.id},btn));};
   actions.append(b);
+ }
+ if(!isGuest()&&!t.pilot&&c.status!=='done'){
+  if(c.timeline?.coordinationHold){const b=el('button','Remover bloqueio');b.onclick=()=>mutate({action:'card-resume',teamId:t.id,cardId:c.id},b);actions.append(b);}
+  else submitForm(d,'Marcar como aguardando',[field('Motivo e o que destrava','reason','','textarea')],(v,b)=>mutate({...v,action:'card-hold',teamId:t.id,cardId:c.id},b));
  }
  if(c.canReleaseGuest){const b=el('button','Devolver card ao executor do time');b.onclick=()=>mutate({action:'guest-release',teamId:t.id,cardId:c.id},b);actions.append(b);}
  if(c.canTake){const b=el('button','Assumir este card','primary');b.onclick=()=>mutate({action:'take',teamId:t.id,cardId:c.id},b);actions.append(b);}
