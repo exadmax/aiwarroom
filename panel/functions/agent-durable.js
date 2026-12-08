@@ -5,6 +5,7 @@ const stageBudget=require('./card-stage-budget');
 const {isSolo,outsideWorkHours}=require('./solo-card');
 const {evidenceRoute}=require('./card-evidence');
 const {applyProgress}=require('./card-progress');
+const meetings=require('./project-meetings');
 const saltless=token=>createHash('sha256').update(token).digest('hex');
 const keySyntax=/^[a-f0-9]{64}$/;
 const uuid=/^[a-f0-9-]{36}$/;
@@ -98,10 +99,10 @@ function createDurableHandler({getDb,now=Date.now}){
  return async(req,res)=>{
    res.set('Cache-Control','private, no-store');
    res.set('X-Content-Type-Options','nosniff');
-   const path=/^\/v1\/(inbox|claim|replies|review|progress|ack|eta|finish-solo|attachments|attachment)$/.exec(req.path);
+   const path=/^\/v1\/(inbox|meetings|meeting-message|claim|replies|review|progress|ack|eta|finish-solo|attachments|attachment)$/.exec(req.path);
    if(!path)return res.status(404).json({error:'NOT_FOUND'});
    const evidence=['attachments','attachment'].includes(path[1]);
-   if(!evidence&&req.method!==(path[1]==='inbox'?'GET':'POST'))return res.status(405).json({error:'METHOD_NOT_ALLOWED'});
+   if(!evidence&&req.method!==(['inbox','meetings'].includes(path[1])?'GET':'POST'))return res.status(405).json({error:'METHOD_NOT_ALLOWED'});
    const token=req.get('X-AIWarRoom-Key');
    if(!keySyntax.test(token??''))return res.status(401).json({error:'UNAUTHORIZED'});
    if(req.rawBody?.length>(path[1]==='attachments'?4200000:4096))return res.status(413).json({error:'TOO_LARGE'});
@@ -125,6 +126,7 @@ function createDurableHandler({getDb,now=Date.now}){
        if(!key||key.revoked||key.expiresAt<=at)return res.status(401).json({error:'UNAUTHORIZED'});
        const work=(await workRef.get()).data(), team=work?.teams?.find(t=>t.id===key.teamId);
        if(!activeKey(key,team,at))return res.status(401).json({error:'UNAUTHORIZED'});
+       if(path[1]==='meetings')return res.json({teamId:team.id,meetings:meetings.meetingTeam(work,team)?meetings.list(work,team):[]});
        const cards=eligibleCards(team,work,key,at);
        return res.json({team:{id:team.id,name:team.name,...(team.projectId?{projectId:team.projectId}:{})},agent:key.actor,role:key.role,message:cards[0]??null,cards});
      }
@@ -133,7 +135,9 @@ function createDurableHandler({getDb,now=Date.now}){
        if(!key||key.revoked||key.expiresAt<=at)return [401,{error:'UNAUTHORIZED'}];
        const work=(await tx.get(workRef)).data(),team=work?.teams?.find(t=>t.id===key.teamId);
        if(!activeKey(key,team,at))return [401,{error:'UNAUTHORIZED'}];
-       const [code,out,changed]=moveCards(team,work,key,path[1],req.body,at);
+       const [code,out,changed]=path[1]==='meeting-message'
+        ? (([code,out])=>[code,out,code<300])(meetings.editMeeting(work,team,{action:'meeting-message',id:req.body.id,text:req.body.text},key.actor,at,randomUUID))
+        : moveCards(team,work,key,path[1],req.body,at);
        if(changed){
          if(Buffer.byteLength(JSON.stringify(work),'utf8')>750000)return [429,{error:'WORKSPACE_FULL'}];
          tx.set(workRef,work);
