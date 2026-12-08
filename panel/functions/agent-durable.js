@@ -12,7 +12,7 @@ const uuid=/^[a-f0-9-]{36}$/;
 const roles=new Set(['executor','reviewer','solo']);
 const sourceRole=slot=>slot==='reserve-executor'?'executor':slot==='reserve-reviewer'?'reviewer':slot;
 const actorFor=(team,slot)=>slot==='reserve-executor'?team.reserves?.execute?.actor:slot==='reserve-reviewer'?team.reserves?.review?.actor:slot==='solo'?(team.roles?.coordinator==='julia'?'julia':null):team.roles?.[slot];
-const agents=new Set(['jorginho','omeguinha','julia']);
+const {isAgent}=require('./team-agent-roster');
 const age=90*86400000;
 function startStage(card,actor,stage,at){
  if(!actor)return;
@@ -21,12 +21,12 @@ function startStage(card,actor,stage,at){
 }
 function registration(team,slot,at){
  const role=sourceRole(slot);
- if(!team||team.archived||!roles.has(role)||!agents.has(actorFor(team,slot)))return null;
+ if(!team||team.archived||!roles.has(role)||!isAgent(team,actorFor(team,slot)))return null;
  const token=randomBytes(32).toString('hex');
  return {token,key:{id:randomUUID(),teamId:team.id,role,...(slot!==role?{slot}:{}),actor:actorFor(team,slot),createdAt:at,expiresAt:at+age,revoked:false},hash:saltless(token)};
 }
 function activeKey(key,team,at){
- return Boolean(key&&team&&!team.archived&&!key.revoked&&roles.has(key.role)&&agents.has(key.actor)&&key.teamId===team.id
+ return Boolean(key&&team&&!team.archived&&!key.revoked&&roles.has(key.role)&&isAgent(team,key.actor)&&!(team.agentKeys??[]).some(k=>k.id===key.id&&k.revoked)&&key.teamId===team.id
    &&sourceRole(key.slot??key.role)===key.role&&actorFor(team,key.slot??key.role)===key.actor&&Number.isFinite(key.expiresAt)&&key.expiresAt>at);
 }
 function cardScope(team,work,key){

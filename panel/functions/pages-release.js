@@ -1,6 +1,7 @@
 'use strict';
+const {isPerson,isAgent}=require('./team-agent-roster');
 function registerRelease(team,body,at,makeId){
- if(!team||team.archived||team.roles?.executor!=='jorginho'||!['diogo','julia','omeguinha'].includes(team.roles?.reviewer))return 404;
+ if(!team||team.archived||team.roles?.executor!=='jorginho'||!isAgent(team,'jorginho')||!isPerson(team,team.roles?.reviewer)||team.roles?.reviewer==='jorginho')return 404;
  const {commit,pr,impact}=body;
  if(typeof commit!=='string'||!/^[a-f0-9]{40}$/.test(commit)||!Number.isSafeInteger(pr)||pr<1||typeof impact!=='boolean')return 400;
  const releases=team.pagesReleases??[];
