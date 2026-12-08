@@ -69,7 +69,7 @@ function render(){
  }));choices.value=selected;
  $('roles').textContent='Coordenação: '+display(team.roles.coordinator)+' · Execução: '+display(team.roles.executor)+' · Revisão: '+display(team.roles.reviewer);
  $('scope').textContent=team.pilot?'Quadro dos agentes. Você pode comentar e assumir cards disponíveis.':team.archived?'Time arquivado, sem alterações até restaurar.':'Quadro deste time. Papéis podem ser humanos ou agentes; a entrega só é concluída com revisão independente. Conecte o agente ao papel para enviar cards deste time. O piloto permanece separado.';
- $('projects-admin').hidden=isGuest();$('humanaccess').hidden=isGuest()||team.pilot||team.archived;$('newteam').hidden=isGuest();$('agentkeys').hidden=isGuest()||team.pilot||team.archived;$('newcard').hidden=isGuest()||team.pilot||team.archived;$('newsolo').hidden=isGuest()||team.pilot||team.archived||team.roles.coordinator!=='julia';$('editteam').hidden=isGuest()||team.pilot||team.archived;$('archive').hidden=isGuest()||team.pilot||team.archived;$('restore').hidden=isGuest()||!team.archived;
+ $('projects-admin').hidden=isGuest();$('team-meetings').hidden=!team.projectId||team.archived;$('humanaccess').hidden=isGuest()||team.pilot||team.archived;$('newteam').hidden=isGuest();$('agentkeys').hidden=isGuest()||team.pilot||team.archived;$('newcard').hidden=isGuest()||team.pilot||team.archived;$('newsolo').hidden=isGuest()||team.pilot||team.archived||team.roles.coordinator!=='julia';$('editteam').hidden=isGuest()||team.pilot||team.archived;$('archive').hidden=isGuest()||team.pilot||team.archived;$('restore').hidden=isGuest()||!team.archived;
  renderActivity(team);
  renderRoadmap(team);
  $('board').replaceChildren(...(team.archived?[]:lanes.map(([state,label])=>{
@@ -242,6 +242,36 @@ $('refresh').onclick=()=>refresh();
 $('logout').onclick=async()=>{try{await api('logout',{});}catch{}data=null;showIntro=false;$('introductions-toggle').textContent='Fichas dos agentes';$('introductions').replaceChildren();$('board').replaceChildren();$('dialog').close();gate(true);};
 $('teams').onchange=e=>{selected=e.target.value;render();};
 $('newteam').onclick=()=>teamForm(null);
+async function teamMeetings(team){
+ const d=dlg('Reuniões de '+team.name);
+ const {meetings}=await api('meetings?teamId='+encodeURIComponent(team.id));
+ if($('dialog-body').firstElementChild?.textContent!=='Reuniões de '+team.name)return;
+ const submit=(action,id,transform=v=>v)=>async(v,b)=>{
+  b.disabled=true;try{await api('meetings',{...transform(v),action,id,teamId:team.id});await teamMeetings(team);}
+  catch(e){showNotice(e.message);}finally{b.disabled=false;}
+ };
+ if(!isGuest()){
+  const dt=field('Horário de Brasília','date');dt.lastElementChild.type='datetime-local';
+  const links={'':'Nenhum',...Object.fromEntries(team.cards.map(c=>[c.id,c.title]))};
+  submitForm(d,'Agendar reunião',[field('Título','title'),field('Pauta','agenda','','textarea'),dt,choiceField('Card relacionado','cardId',links)],submit('meeting-create',null,v=>({
+   title:v.title,agenda:v.agenda,startsAt:Date.parse(v.date+'-03:00'),cardId:v.cardId||null
+  })));
+ }
+ if(!meetings.length)d.append(el('p','Sem reuniões neste time.'));
+ const stamp=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
+ for(const m of [...meetings].sort((a,b)=>a.startsAt-b.startsAt)){
+  const box=el('section',undefined,'road-card');d.append(box);
+  box.append(el('h3',m.title),el('p',stamp.format(m.startsAt)+' / '+(m.status==='closed'?'Encerrada':'Agendada')),el('p','Pauta: '+m.agenda));
+  const c=team.cards.find(x=>x.id===m.cardId);
+  if(c)box.append(el('p','Card: '+c.title));
+  for(const x of m.messages)box.append(el('p',display(x.by)+' / '+stamp.format(x.at)+': '+x.text));
+  if(m.decision)box.append(el('p','Decisão: '+m.decision));
+  if(m.status==='closed')continue;
+  if(!isGuest()||data.guestCanContribute)submitForm(box,'Enviar mensagem',[field('Mensagem','text','','textarea')],submit('meeting-message',m.id));
+  if(!isGuest()&&Date.now()>=m.startsAt)submitForm(box,'Encerrar reunião',[field('Decisão e próximos passos','decision','','textarea')],submit('meeting-close',m.id));
+ }
+}
+$('team-meetings').onclick=()=>teamMeetings(current()).catch(e=>showNotice(e.message));
 $('projects-admin').onclick=()=>{
  const d=dlg('Projetos');
  const submit=(action,projectId)=>(v,b)=>mutate({...v,action,projectId},b);

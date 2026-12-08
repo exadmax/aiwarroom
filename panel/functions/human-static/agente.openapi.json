@@ -24,6 +24,61 @@
     }
   },
   "paths": {
+    "/v1/meetings": {
+      "get": {
+        "operationId": "listarReunioesDoTime",
+        "summary": "Lista reunioes de texto autorizadas para o time",
+        "responses": {
+          "200": {
+            "description": "Lista de reunioes"
+          },
+          "401": {
+            "description": "Credencial invalida"
+          }
+        }
+      }
+    },
+    "/v1/meeting-message": {
+      "post": {
+        "operationId": "enviarMensagemDeReuniao",
+        "summary": "Registra mensagem em reuniao aberta do time",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "text"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Mensagem registrada"
+          },
+          "404": {
+            "description": "Reuniao nao encontrada no time"
+          },
+          "409": {
+            "description": "Reuniao encerrada"
+          }
+        }
+      }
+    },
     "/v1/inbox": {
       "get": {
         "operationId": "listarFilaWarRoom",

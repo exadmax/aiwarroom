@@ -4,6 +4,7 @@ const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {recordCost}=require('./card-cost');
 const guests=require('./human-guests');
+const meetings=require('./project-meetings');
 const {activeProject,editProject,visibleProjects}=require('./projects');
 const budget=require('./card-stage-budget');
 const {timeline}=require('./card-timeline');
@@ -269,7 +270,7 @@ function viewWorkspace(work,pilotRows,at,guest=null) {
     return {...view,timeline:timeline(c,view),costRecords:pilot||guest?[]:c.costRecords??[],canReleaseGuest:!guest&&!pilot&&/^g-[a-f0-9]{32}$/.test(c.assignee??'')&&!guests.lookup(work,c.assignee,at)&&['queued','working','waiting'].includes(c.status)&&!!team?.roles?.executor&&team.roles.executor!==c.reviewer,unlockAfter:c.unlockAfter??null,
     description: c.note ?? c.text ?? '',
     comments:work.comments[id+'_'+c.id]??[]};});
-  return {now:at,projects:visibleProjects(work,guest),...(guest?{access:'guest',actor:guest.id}:{}),teams:[
+  return {now:at,projects:visibleProjects(work,guest),...(guest?{access:'guest',actor:guest.id,guestCanContribute:guest.role==='contributor'}:{}),teams:[
     ...(!guest?[{id:'pilot',name:'War Room · agentes e humanos',pilot:true,archived:false,roles:{coordinator:'julia',executor:'jorginho',reviewer:'omeguinha'},
       milestones:milestones(work,'pilot',pilotRows),cards:cards(pilotRows,true,'pilot')}]:[]),
     ...work.teams.filter(t=>!guest||(!t.archived&&t.id===guest.teamId)).map(t=>({id:t.id,name:t.name,projectId:t.projectId??null,roles:t.roles,archived:t.archived,agentKeys:(guest?[]:t.agentKeys??[]).map(({id,role,actor,expiresAt,revoked})=>({id,role,actor,expiresAt,revoked})),milestones:t.archived?[]:milestones(work,t.id),cards:t.archived?[]:cards(t.cards,false,t.id,t)}))
@@ -335,6 +336,35 @@ function createHumanHandler({getDb,getConfig,now=Date.now,allowedOrigins=process
       if(req.path==='/api/logout'&&req.method==='POST'){res.set('Set-Cookie',cookie('',0));return res.json({ok:true});}
       const db=getDb(), w=db.doc('humanWarRoom/control'), p=db.doc('agentBridgeStaging/board');
       const empty=()=>({teams:[],comments:{}});
+      if(req.path==='/api/meetings'&&['GET','POST'].includes(req.method)){
+        const teamId=req.method==='GET'?req.query?.teamId:req.body?.teamId;
+        if(typeof teamId!=='string'||!idPattern.test(teamId))return res.status(400).json({error:'INVALID_TEAM'});
+        const access=(work)=>{
+          const guest=guestId?guests.lookup(work,guestId,at):null;
+          if(guestId&&!guest)return [401,null,null];
+          if(guest&&guest.teamId!==teamId)return [404,null,null];
+          if(guest&&req.method==='POST'&&(guest.role!=='contributor'||req.body?.action!=='meeting-message'))return [403,null,null];
+          const team=meetings.meetingTeam(work,work.teams.find(t=>t.id===teamId));
+          return [team?200:404,team,guest?.id??'diogo'];
+        };
+        if(req.method==='GET'){
+          const work=(await w.get()).data()??empty();
+          const [status,team]=access(work);
+          return res.status(status).json(team?{meetings:meetings.list(work,team)}:{error:'MEETING_ACCESS'});
+        }
+        const [status,result]=await db.runTransaction(async tx=>{
+          const work=(await tx.get(w)).data()??empty();
+          const [code,team,actor]=access(work);
+          if(!team)return [code,{error:'MEETING_ACCESS'}];
+          const [status,result]=meetings.editMeeting(work,team,req.body,actor,at,randomUUID);
+          if(status<300){
+            if(Buffer.byteLength(JSON.stringify(work),'utf8')>750000)return [429,{error:'WORKSPACE_FULL'}];
+            tx.set(w,work);
+          }
+          return [status,result];
+        });
+        return res.status(status).json(result);
+      }
       if(guestId){
         if(req.path==='/api/board'&&req.method==='GET'){
           const value=(await w.get()).data()??empty(), guest=guests.lookup(value,guestId,at);
