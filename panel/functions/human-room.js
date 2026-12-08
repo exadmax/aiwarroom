@@ -276,7 +276,7 @@ function viewWorkspace(work,pilotRows,at,guest=null) {
   return {now:at,projects:visibleProjects(work,guest),...(guest?{access:'guest',actor:guest.id,guestCanContribute:guest.role==='contributor'}:{}),teams:[
     ...(!guest?[{id:'pilot',name:'War Room · agentes e humanos',pilot:true,archived:false,roles:{coordinator:'julia',executor:'jorginho',reviewer:'omeguinha'},
       milestones:milestones(work,'pilot',pilotRows),cards:cards(pilotRows,true,'pilot')}]:[]),
-    ...work.teams.filter(t=>!guest||(!t.archived&&t.id===guest.teamId)).map(t=>({id:t.id,name:t.name,projectId:t.projectId??null,roles:t.roles,archived:t.archived,reserves:guest?{}:t.reserves??{},agentKeys:(guest?[]:t.agentKeys??[]).map(({id,role,slot,actor,expiresAt,revoked})=>({id,role,...(slot?{slot}:{}),actor,expiresAt,revoked})),milestones:t.archived?[]:milestones(work,t.id),cards:t.archived?[]:cards(t.cards,false,t.id,t)}))
+    ...work.teams.filter(t=>!guest||(!t.archived&&t.id===guest.teamId)).map(t=>({id:t.id,name:t.name,projectId:t.projectId??null,pendingEmergency:guest?0:meetings.list(work,t).filter(m=>m.urgent&&m.status!=='closed'&&m.notices?.some(n=>n.to==='diogo'&&n.state==='pending')).length,roles:t.roles,archived:t.archived,reserves:guest?{}:t.reserves??{},agentKeys:(guest?[]:t.agentKeys??[]).map(({id,role,slot,actor,expiresAt,revoked})=>({id,role,...(slot?{slot}:{}),actor,expiresAt,revoked})),milestones:t.archived?[]:milestones(work,t.id),cards:t.archived?[]:cards(t.cards,false,t.id,t)}))
   ]};
 }
 function mint(key,at) {

@@ -101,14 +101,14 @@ function createDurableHandler({getDb,now=Date.now}){
  return async(req,res)=>{
    res.set('Cache-Control','private, no-store');
    res.set('X-Content-Type-Options','nosniff');
-   const path=/^\/v1\/(inbox|meetings|meeting-message|claim|replies|review|progress|ack|eta|finish-solo|attachments|attachment)$/.exec(req.path);
+   const path=/^\/v1\/(inbox|meetings|meeting-message|meeting-emergency|meeting-ack|claim|replies|review|progress|ack|eta|finish-solo|attachments|attachment)$/.exec(req.path);
    if(!path)return res.status(404).json({error:'NOT_FOUND'});
    const evidence=['attachments','attachment'].includes(path[1]);
    if(!evidence&&req.method!==(['inbox','meetings'].includes(path[1])?'GET':'POST'))return res.status(405).json({error:'METHOD_NOT_ALLOWED'});
    const token=req.get('X-AIWarRoom-Key');
    if(!keySyntax.test(token??''))return res.status(401).json({error:'UNAUTHORIZED'});
    if(req.rawBody?.length>(path[1]==='attachments'?4200000:4096))return res.status(413).json({error:'TOO_LARGE'});
-   if(req.method==='POST'&&(!req.is('application/json')||!req.body||!uuid.test(req.body.id??'')))return res.status(400).json({error:'INVALID_BODY'});
+   if(req.method==='POST'&&(!req.is('application/json')||!req.body||(path[1]!=='meeting-emergency'&&!uuid.test(req.body.id??''))))return res.status(400).json({error:'INVALID_BODY'});
    try{
      const db=getDb(),ref=db.doc('warRoomAgentKeys/'+saltless(token)),workRef=db.doc('humanWarRoom/control'),at=now();
      if(evidence){
@@ -137,9 +137,11 @@ function createDurableHandler({getDb,now=Date.now}){
        if(!key||key.revoked||key.expiresAt<=at)return [401,{error:'UNAUTHORIZED'}];
        const work=(await tx.get(workRef)).data(),team=work?.teams?.find(t=>t.id===key.teamId);
        if(!activeKey(key,team,at))return [401,{error:'UNAUTHORIZED'}];
-       const [code,out,changed]=path[1]==='meeting-message'
-        ? (([code,out])=>[code,out,code<300])(meetings.editMeeting(work,team,{action:'meeting-message',id:req.body.id,text:req.body.text},key.actor,at,randomUUID))
-        : moveCards(team,work,key,path[1],req.body,at);
+       const action=path[1];
+       if(action==='meeting-emergency'&&(key.role!=='solo'||key.actor!==team.roles?.coordinator))return [403,{error:'NOT_ALLOWED'}];
+       const [code,out,changed]=['meeting-message','meeting-emergency','meeting-ack'].includes(action)
+        ? (([code,out])=>[code,out,code<300&&!out.duplicate])(meetings.editMeeting(work,team,{...req.body,action},key.actor,at,randomUUID))
+        : moveCards(team,work,key,action,req.body,at);
        if(changed){
          if(Buffer.byteLength(JSON.stringify(work),'utf8')>750000)return [429,{error:'WORKSPACE_FULL'}];
          tx.set(workRef,work);

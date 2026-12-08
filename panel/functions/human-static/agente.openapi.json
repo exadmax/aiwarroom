@@ -24,6 +24,90 @@
     }
   },
   "paths": {
+    "/v1/meeting-emergency": {
+      "post": {
+        "operationId": "abrirReuniaoEmergencial",
+        "summary": "Coordenador autorizado abre reuniao no seu time",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "cardId",
+                  "title",
+                  "agenda"
+                ],
+                "properties": {
+                  "cardId": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "agenda": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmado"
+          },
+          "201": {
+            "description": "Criado"
+          },
+          "403": {
+            "description": "Sem permissao"
+          },
+          "404": {
+            "description": "Nao encontrado no time"
+          }
+        }
+      }
+    },
+    "/v1/meeting-ack": {
+      "post": {
+        "operationId": "confirmarAvisoDeReuniao",
+        "summary": "Confirma que viu o aviso interno do seu time",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "id"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmado"
+          },
+          "201": {
+            "description": "Criado"
+          },
+          "403": {
+            "description": "Sem permissao"
+          },
+          "404": {
+            "description": "Nao encontrado no time"
+          }
+        }
+      }
+    },
     "/v1/meetings": {
       "get": {
         "operationId": "listarReunioesDoTime",
@@ -103,7 +187,7 @@
     "/v1/claim": {
       "post": {
         "operationId": "assumirCardWarRoom",
-        "summary": "Assuma o card quando começar",
+        "summary": "Assuma o card quando comeÃ§ar",
         "requestBody": {
           "required": true,
           "content": {
@@ -143,7 +227,7 @@
     "/v1/progress": {
       "post": {
         "operationId": "registrarProgressoWarRoom",
-        "summary": "Informe o passo que está fazendo de verdade",
+        "summary": "Informe o passo que estÃ¡ fazendo de verdade",
         "requestBody": {
           "required": true,
           "content": {
@@ -207,7 +291,7 @@
     "/v1/replies": {
       "post": {
         "operationId": "entregarCardWarRoom",
-        "summary": "Registre evidência e resultado e envie para revisão",
+        "summary": "Registre evidÃªncia e resultado e envie para revisÃ£o",
         "requestBody": {
           "required": true,
           "content": {
@@ -252,7 +336,7 @@
     "/v1/review": {
       "post": {
         "operationId": "revisarCardWarRoom",
-        "summary": "Registre aprovação ou devolução como revisor independente",
+        "summary": "Registre aprovaÃ§Ã£o ou devoluÃ§Ã£o como revisor independente",
         "requestBody": {
           "required": true,
           "content": {
