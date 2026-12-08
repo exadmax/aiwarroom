@@ -3,6 +3,7 @@ const {randomUUID, createHmac, createHash, timingSafeEqual} = require('node:cryp
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {recordCost}=require('./card-cost');
+const guests=require('./human-guests');
 const budget=require('./card-stage-budget');
 const {timeline}=require('./card-timeline');
 const {isSolo,mode:soloMode}=require('./solo-card');
@@ -163,6 +164,14 @@ function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
   const rows=pilot?pilotRows:team&&!team.archived?team.cards:null;
   const card=rows?.find(c=>c.id===cardId);
   if(!card)return 404;
+  if(action==='guest-release'){
+    if(pilot||!/^g-[a-f0-9]{32}$/.test(card.assignee??'')||guests.lookup(work,card.assignee,at)||
+     !['queued','working','waiting'].includes(card.status)||!team.roles?.executor||team.roles.executor===card.reviewer)return 409;
+    const prev=card.assignee;
+    card.assignee=team.roles.executor;card.status='queued';clearReceipt(card);budget.complete(card,at);delete card.deadline;
+    append(card,'fallback_assigned',at,'Acesso de convidado encerrado: '+prev,card.assignee);
+    return 200;
+  }
   if(action==='card-cost'){
     if(pilot)return 409;
     return recordCost(card,body,at);
@@ -207,17 +216,57 @@ function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
   if(!pilot&&isMilestoneBlocked(team,card,work))return 409;
   return editCard(card,action,body,pilot,at,rows);
 }
-function viewWorkspace(work,pilotRows,at) {
+function guestActions(c,g,at){
+ const canWork=g.role==='contributor'&&!isSolo(c)&&!depBlocked(c)&&!c.omegaTraining&&!!c.reviewer&&c.reviewer!==g.id;
+ return {
+  canTake:canWork&&c.status==='queued'&&c.assignee!=='diogo'&&(!String(c.assignee).startsWith('g-')||c.assignee===g.id),
+  canSubmit:canWork&&c.status==='working'&&c.assignee===g.id,
+  canMove:false,canReview:false,takeoverStage:null,
+  canComment:g.role==='contributor'
+ };
+}
+function editGuest(work,g,body,at){
+ if(body.teamId!==g.teamId||g.role!=='contributor')return 404;
+ const team=guests.teamFor(work,g.teamId);
+ const c=team?.cards?.find(x=>x.id===body.cardId);
+ if(!c)return 404;
+ if(body.action==='comment'){
+   const value=clean(body.text,700);
+   if(!value)return 400;
+   const key=team.id+'_'+c.id, comments=work.comments[key]??[];
+   if(comments.length>=15||Object.values(work.comments).reduce((n,x)=>n+x.length,0)>=180)return 429;
+   work.comments[key]=[...comments,{by:g.id,at,text:value}];
+   return 200;
+ }
+ if(!['take','submit'].includes(body.action))return 403;
+ if(isMilestoneBlocked(team,c,work))return 409;
+ const view=guestActions(c,g,at);
+ let event,nextOwner,text;
+ if(body.action==='take'&&view.canTake){
+   c.assignee=g.id;c.status='working';event='human_claimed';nextOwner=g.id;
+   budget.start(c,g.id,'execute',at);
+ }else if(body.action==='submit'&&view.canSubmit){
+   text=clean(body.evidence,900);
+   if(!text)return 400;
+   c.status='review';event='delivered';nextOwner=c.reviewer;
+   budget.complete(c,at);budget.start(c,c.reviewer,'review',at);
+ }else return 409;
+ clearReceipt(c);delete c.deadline;
+ c.history=[...(c.history??[]),{event,by:g.id,at,nextOwner,...(text?{text}:{})}].slice(-30);
+ return 200;
+}
+function viewWorkspace(work,pilotRows,at,guest=null) {
   const cards=(rows,pilot,id,team)=>rows.map(c=>{
     const view=cardView(c,pilot,at);
+    if(guest)Object.assign(view,guestActions(c,guest,at));
     if(!pilot&&isMilestoneBlocked(team,c,work))Object.assign(view,{blocked:true,canTake:false,canMove:false,canSubmit:false,canReview:false,takeoverStage:null});
-    return {...view,timeline:timeline(c,view),costRecords:pilot?[]:c.costRecords??[],unlockAfter:c.unlockAfter??null,
+    return {...view,timeline:timeline(c,view),costRecords:pilot||guest?[]:c.costRecords??[],canReleaseGuest:!guest&&!pilot&&/^g-[a-f0-9]{32}$/.test(c.assignee??'')&&!guests.lookup(work,c.assignee,at)&&['queued','working','waiting'].includes(c.status)&&!!team?.roles?.executor&&team.roles.executor!==c.reviewer,unlockAfter:c.unlockAfter??null,
     description: c.note ?? c.text ?? '',
     comments:work.comments[id+'_'+c.id]??[]};});
-  return {now:at,teams:[
-    {id:'pilot',name:'War Room · agentes e humanos',pilot:true,archived:false,roles:{coordinator:'julia',executor:'jorginho',reviewer:'omeguinha'},
-      milestones:milestones(work,'pilot',pilotRows),cards:cards(pilotRows,true,'pilot')},
-    ...work.teams.map(t=>({id:t.id,name:t.name,roles:t.roles,archived:t.archived,agentKeys:(t.agentKeys??[]).map(({id,role,actor,expiresAt,revoked})=>({id,role,actor,expiresAt,revoked})),milestones:t.archived?[]:milestones(work,t.id),cards:t.archived?[]:cards(t.cards,false,t.id,t)}))
+  return {now:at,...(guest?{access:'guest',actor:guest.id}:{}),teams:[
+    ...(!guest?[{id:'pilot',name:'War Room · agentes e humanos',pilot:true,archived:false,roles:{coordinator:'julia',executor:'jorginho',reviewer:'omeguinha'},
+      milestones:milestones(work,'pilot',pilotRows),cards:cards(pilotRows,true,'pilot')}]:[]),
+    ...work.teams.filter(t=>!guest||(!t.archived&&t.id===guest.teamId)).map(t=>({id:t.id,name:t.name,roles:t.roles,archived:t.archived,agentKeys:(guest?[]:t.agentKeys??[]).map(({id,role,actor,expiresAt,revoked})=>({id,role,actor,expiresAt,revoked})),milestones:t.archived?[]:milestones(work,t.id),cards:t.archived?[]:cards(t.cards,false,t.id,t)}))
   ]};
 }
 function mint(key,at) {
@@ -260,14 +309,61 @@ function createHumanHandler({getDb,getConfig,now=Date.now,allowedOrigins=process
       if(req.rawBody?.length>(req.path==='/api/attachments'?4200000:4096))return res.status(413).json({error:'TOO_LARGE'});
       const at=now();
       if(req.path==='/api/login' && req.method==='POST'){
-        if(!equal(req.body?.password,cfg.password) || !equal(req.body?.login?.toLowerCase?.(),cfg.login))
-          return res.status(401).json({error:'LOGIN_FAILED'});
-        res.set('Set-Cookie',cookie(mint(cfg.key,at),ttl));return res.status(200).json({ok:true});
+        const login=typeof req.body?.login==='string'?req.body.login.toLowerCase():null;
+        if(equal(login,cfg.login)&&equal(req.body?.password,cfg.password)){
+          res.set('Set-Cookie',cookie(mint(cfg.key,at),ttl));return res.status(200).json({ok:true});
+        }
+        const pass=req.body?.password;
+        if(login&&login!==cfg.login&&typeof pass==='string'&&/^[A-Za-z0-9_-]{43}$/.test(pass)){
+          const doc=await getDb().doc('humanWarRoom/control').get();
+          const guest=guests.login(doc.data(),login,pass,at);
+          if(guest){
+            res.set('Set-Cookie',cookie(guests.mintGuest(guest,cfg.key,at),ttl));return res.status(200).json({ok:true});
+          }
+        }
+        return res.status(401).json({error:'LOGIN_FAILED'});
       }
-      if(!activeSession(req.get('Cookie'),cfg.key,at))return res.status(401).json({error:'UNAUTHENTICATED'});
+      const owner=activeSession(req.get('Cookie'),cfg.key,at);
+      const guestId=owner?null:guests.guestId(req.get('Cookie'),cfg.key,at);
+      if(!owner&&!guestId)return res.status(401).json({error:'UNAUTHENTICATED'});
       if(req.path==='/api/logout'&&req.method==='POST'){res.set('Set-Cookie',cookie('',0));return res.json({ok:true});}
       const db=getDb(), w=db.doc('humanWarRoom/control'), p=db.doc('agentBridgeStaging/board');
       const empty=()=>({teams:[],comments:{}});
+      if(guestId){
+        if(req.path==='/api/board'&&req.method==='GET'){
+          const value=(await w.get()).data()??empty(), guest=guests.lookup(value,guestId,at);
+          if(!guest)return res.status(401).json({error:'UNAUTHENTICATED'});
+          return res.json(viewWorkspace(value,[],at,guest));
+        }
+        if(req.path==='/api/action'&&req.method==='POST'&&req.body&&!Array.isArray(req.body)&&typeof req.body==='object'){
+          const code=await db.runTransaction(async tx=>{
+            const value=(await tx.get(w)).data()??empty(), guest=guests.lookup(value,guestId,at);
+            if(!guest)return 401;
+            const status=editGuest(value,guest,req.body,at);
+            if(status===200){
+              if(Buffer.byteLength(JSON.stringify(value),'utf8')>750000)return 429;
+              tx.set(w,value);
+            }
+            return status;
+          });
+          return res.status(code).json(code===200?{ok:true}:{error:'ACTION_REJECTED'});
+        }
+        return res.status(403).json({error:'NOT_ALLOWED'});
+      }
+      if(req.path==='/api/human-access'&&req.method==='POST'){
+        if(!req.body||Array.isArray(req.body)||typeof req.body!=='object')return res.status(400).json({error:'INVALID_GUEST'});
+        const [status,result]=await db.runTransaction(async tx=>{
+          const value=(await tx.get(w)).data()??empty();
+          if(typeof req.body.login==='string'&&equal(req.body.login.toLowerCase(),cfg.login))return [409,{error:'OWNER_LOGIN_RESERVED'}];
+          const [code,body,changed]=guests.manage(value,req.body,at);
+          if(changed){
+            if(Buffer.byteLength(JSON.stringify(value),'utf8')>750000)return [429,{error:'WORKSPACE_FULL'}];
+            tx.set(w,value);
+          }
+          return [code,body];
+        });
+        return res.status(status).json(result);
+      }
       if(['/api/attachments','/api/attachment'].includes(req.path)){
         return await evidenceRoute(db,req,res,{actor:'diogo',at,download:req.path.endsWith('/attachment'),check:async(id,tx)=>{
           const read=d=>tx?tx.get(d):d.get();
@@ -309,4 +405,4 @@ function createHumanHandler({getDb,getConfig,now=Date.now,allowedOrigins=process
     } catch { return res.status(503).json({error:'UNAVAILABLE'}); }
   };
 }
-module.exports={createHumanHandler,editWorkspace,viewWorkspace,mint,activeSession};
+module.exports={createHumanHandler,editWorkspace,viewWorkspace,editGuest,mint,activeSession};

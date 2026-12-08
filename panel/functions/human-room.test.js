@@ -52,3 +52,75 @@ test('never reads Firestore for unauthenticated requests and rejects cross-origi
  assert.equal(yes.code,200);assert.match(yes.headers['Set-Cookie'],/HttpOnly; SameSite=Strict/);
  assert.match(yes.headers['Cache-Control'],/no-store/);assert.equal(db,0);
 });
+
+test('team credentials isolate guest reads, writes, evidence and ownership, and existing sessions are revoked',async()=>{
+ const team=(id)=>({id,name:id,roles:{executor:'jorginho',reviewer:'omeguinha',coordinator:'julia'},agentKeys:[{id:'key-metadata'}],cards:[{
+  id:'card-'+id,title:'Scoped',note:'Scoped evidence',assignee:'jorginho',reviewer:'omeguinha',status:'queued',stageBudget:{executionMinutes:10,reviewMinutes:10}
+ }]});
+ let now=t;
+ const refs=new Map([['humanWarRoom/control',{teams:[team('team-one'),team('team-two')],comments:{}}],['agentBridgeStaging/board',{cards:[]}]]);
+ const snapshot=path=>({data:()=>structuredClone(refs.get(path))});
+ const db={doc:path=>({path,get:async()=>snapshot(path)}),getAll:async(...docs)=>docs.map(x=>snapshot(x.path)),
+  runTransaction:async f=>f({get:async d=>snapshot(d.path),getAll:async(...docs)=>docs.map(x=>snapshot(x.path)),set(d,value){refs.set(d.path,structuredClone(value));}})};
+ const Origin='https://warroom.example.test';
+ const handler=createHumanHandler({getDb:()=>db,getConfig:()=>cfg,now:()=>now,allowedOrigins:Origin});
+ const h=async(path,body,Cookie,origin=Origin)=>{
+  const out={code:200,headers:{}}, headers={Origin:origin,Cookie};
+  await handler({path,method:body===undefined?'GET':'POST',body,get:k=>headers[k],is:()=>true},{
+   status(n){out.code=n;return this;},set(k,v){out.headers[k]=v;return this;},json(b){out.body=b;return this;}
+  });return out;
+ };
+ const owner=(await h('/api/login',cfg)).headers['Set-Cookie'];
+ const create={action:'create',teamId:'team-one',login:'a@example.test',role:'contributor'};
+ const invitation=await h('/api/human-access',create,owner);
+ assert.equal(invitation.code,201);
+ const {password,id}=invitation.body;
+ const stored=refs.get('humanWarRoom/control').humanGuests[0];
+ assert.notEqual(stored.passwordHash,password);
+ assert.ok(!JSON.stringify(refs.get('humanWarRoom/control')).includes(password));
+ assert.equal((await h('/api/human-access',{...create,login:cfg.login},owner)).code,409);
+ const list=(await h('/api/human-access',{action:'list',teamId:'team-one'},owner)).body.guests;
+ assert.equal(list.length,1);assert.equal(list[0].passwordHash,undefined);
+ assert.equal((await h('/api/login',{login:create.login,password:'q'.repeat(43)})).code,401);
+ const guest=(await h('/api/login',{login:create.login,password})).headers['Set-Cookie'];
+ assert.ok(guest);assert.equal(activeSession(guest,key,t),false);
+ const board=(await h('/api/board',undefined,guest)).body;
+ assert.deepEqual(board.teams.map(x=>x.id),['team-one']);assert.equal(board.agentEndpoint,undefined);
+ assert.deepEqual(board.teams[0].agentKeys,[]);
+ for(const path of ['/api/attachments','/api/attachment','/api/introductions'])assert.equal((await h(path,undefined,guest)).code,403);
+ for(const path of ['/api/agent-keys','/api/human-access'])assert.equal((await h(path,{},guest)).code,403);
+ const a=(action,extra={})=>h('/api/action',{teamId:'team-one',cardId:'card-team-one',action,...extra},guest);
+ assert.equal((await a('comment',{text:'Other team',teamId:'team-two',cardId:'card-team-two'})).code,404);
+ assert.equal((await a('comment',{text:'Other card',cardId:'card-team-two'})).code,404);
+ assert.equal((await a('team-edit',{})).code,403);
+ assert.equal((await h('/api/action',{action:'take',teamId:'team-one',cardId:'card-team-one'},guest,'https://other.example.test')).code,403);
+ assert.equal((await a('comment',{text:'Scoped note'})).code,200);
+ assert.equal((await a('take')).code,200);
+ assert.equal((await a('review',{decision:'approve',evidence:'not an approver'})).code,403);
+ assert.equal((await a('submit',{evidence:'Submitted work'})).code,200);
+ const team1=refs.get('humanWarRoom/control').teams[0];
+ assert.equal(team1.cards[0].assignee,id);assert.equal(team1.cards[0].status,'review');
+ assert.equal(team1.cards[0].history.at(-1).by,id);
+ assert.equal(team1.cards[0].reviewer,'omeguinha');
+ assert.equal((await h('/api/human-access',{action:'revoke',teamId:'team-two',id},owner)).code,404);
+ assert.equal((await h('/api/human-access',{action:'revoke',teamId:'team-one',id},owner)).code,200);
+ assert.equal((await h('/api/board',undefined,guest)).code,401);
+ assert.equal((await h('/api/login',{login:create.login,password})).code,401);
+ const release={action:'guest-release',teamId:'team-one',cardId:'card-team-one'};
+ assert.equal((await h('/api/action',release,owner)).code,409,'pending review stays independent');
+ const storedCard=refs.get('humanWarRoom/control').teams[0].cards[0];
+ storedCard.status='working';
+ assert.equal((await h('/api/action',release,owner)).code,200);
+ const requeued=refs.get('humanWarRoom/control').teams[0].cards[0];
+ assert.equal(requeued.status,'queued');assert.equal(requeued.assignee,'jorginho');
+ assert.equal(requeued.history.at(-1).event,'fallback_assigned');
+ assert.equal((await a('comment',{text:'Revoked'})).code,401);
+ const read=(await h('/api/human-access',{...create,role:'viewer'},owner)).body;
+ const viewer=(await h('/api/login',{login:read.login,password:read.password})).headers['Set-Cookie'];
+ assert.equal((await h('/api/board',undefined,viewer)).body.teams[0].cards[0].canComment,false);
+ assert.equal((await h('/api/action',{teamId:'team-one',cardId:'card-team-one',action:'comment',text:'Viewer'},viewer)).code,404);
+ now=t+8*3600000;
+ assert.equal((await h('/api/board',undefined,viewer)).code,401);
+ now=t+7*86400000;
+ assert.equal((await h('/api/login',{login:read.login,password:read.password})).code,401);
+});

@@ -5,7 +5,8 @@ const events={delivery_attempted:'Tentativa de aviso registrada',coordination_as
 const lanes=[['queued','A fazer'],['working','Em andamento'],['waiting','Aguardando'],['review','Em revisão'],['done','Concluído']];
 let data,selected='pilot',pending=false,showIntro=false;
 const el=(tag,text,cls)=>{const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(cls)x.className=cls;return x;};
-const display=id=>names[id]||id||'Sem responsável';
+const isGuest=()=>data?.access==='guest';
+const display=id=>typeof id==='string'&&/^g-[a-f0-9]{32}$/.test(id)?'Convidado '+id.slice(2,10):names[id]||id||'Sem responsável';
 const time=v=>v?new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}).format(new Date(v)):'';
 function showNotice(s){$('notice').textContent=s;}
 async function api(path,body){
@@ -13,7 +14,7 @@ async function api(path,body){
   if(!r.ok){const error=new Error({400:'Confira os campos.',401:'Acesso não reconhecido. Confira seu login.',403:'Ação não autorizada.',404:'Não encontrado.',409:'O card ou o time mudou. Atualize o quadro.',429:'Limite do piloto atingido.',413:'Arquivo acima do limite de 3 MB.',503:'O Firebase não respondeu. Tente de novo.'}[r.status]||'Não foi possível concluir.');error.status=r.status;throw error;}
   return r.json();
 }
-function gate(on){$('gate').hidden=!on;$('room').hidden=on||showIntro;$('introductions').hidden=on||!showIntro;$('introductions-toggle').hidden=on;$('logout').hidden=on;}
+function gate(on){$('gate').hidden=!on;$('room').hidden=on||showIntro;$('introductions').hidden=on||!showIntro;$('introductions-toggle').hidden=on||isGuest();$('logout').hidden=on;}
 const profileLabels={CAPACIDADES:'O que consegue fazer',AVISOS:'Avisos e push',ATIVACAO:'O que acorda o agente',EVIDENCIA:'Evidência e limites'};
 const capabilityNames={tools:'Ferramentas',availability:'Disponibilidade',activation:'Acionamento',permissions:'Permiss\u00f5es',cost:'Custo e cota'};
 const capabilityStates={verified:'Verificado',declared:'Declarado',untested:'N\u00e3o testado'};
@@ -65,7 +66,7 @@ function render(){
  const choices=$('teams');choices.replaceChildren(...data.teams.map(t=>option(t.id,t.name+(t.archived?' — arquivado':''))));choices.value=selected;
  $('roles').textContent='Coordenação: '+display(team.roles.coordinator)+' · Execução: '+display(team.roles.executor)+' · Revisão: '+display(team.roles.reviewer);
  $('scope').textContent=team.pilot?'Quadro dos agentes. Você pode comentar e assumir cards disponíveis.':team.archived?'Time arquivado, sem alterações até restaurar.':'Quadro deste time. Papéis podem ser humanos ou agentes; a entrega só é concluída com revisão independente. Conecte o agente ao papel para enviar cards deste time. O piloto permanece separado.';
- $('agentkeys').hidden=team.pilot||team.archived;$('newcard').hidden=team.pilot||team.archived;$('newsolo').hidden=team.pilot||team.archived||team.roles.coordinator!=='julia';$('editteam').hidden=team.pilot||team.archived;$('archive').hidden=team.pilot||team.archived;$('restore').hidden=!team.archived;
+ $('humanaccess').hidden=isGuest()||team.pilot||team.archived;$('newteam').hidden=isGuest();$('agentkeys').hidden=isGuest()||team.pilot||team.archived;$('newcard').hidden=isGuest()||team.pilot||team.archived;$('newsolo').hidden=isGuest()||team.pilot||team.archived||team.roles.coordinator!=='julia';$('editteam').hidden=isGuest()||team.pilot||team.archived;$('archive').hidden=isGuest()||team.pilot||team.archived;$('restore').hidden=isGuest()||!team.archived;
  renderActivity(team);
  renderRoadmap(team);
  $('board').replaceChildren(...(team.archived?[]:lanes.map(([state,label])=>{
@@ -118,7 +119,7 @@ function renderRoadmap(team){
    if(m.proof)x.append(el('p',m.proof));
    if(m.blockers.length)x.append(el('p','Espera: '+m.blockers.map(id=>titles[id]||id).join(', '),'flag'));
    const next=all.filter(x=>x.needs.includes(m.id));if(next.length)x.append(el('p','Libera: '+next.map(x=>x.title).join(', ')));
-   if(m.canAccept){const accept=el('button','Registrar aceite');accept.onclick=()=>submitForm(dlg(m.title),'Concluir marco',[field('Evidência de que o critério foi atendido','proof','','textarea')],(v,b)=>mutate({...v,action:'milestone-accept',teamId:team.id,milestoneId:m.id},b));x.append(accept);}
+   if(!isGuest()&&m.canAccept){const accept=el('button','Registrar aceite');accept.onclick=()=>submitForm(dlg(m.title),'Concluir marco',[field('Evidência de que o critério foi atendido','proof','','textarea')],(v,b)=>mutate({...v,action:'milestone-accept',teamId:team.id,milestoneId:m.id},b));x.append(accept);}
    grid.append(x);
  }
  area.append(grid);
@@ -213,14 +214,14 @@ function openCard(t,c){
  }
  const actions=el('div',undefined,'actions');d.append(actions);
  if(c.takeoverStage){const b=el('button',c.takeoverStage==='review'?'Assumir revisao vencida':'Assumir execucao vencida');b.onclick=()=>submitForm(dlg('Assumir etapa sem previsao'),'Confirmar',[field('Motivo','reason','','textarea')],(v,btn)=>mutate({...v,action:'take-overdue',teamId:t.id,cardId:c.id},btn));actions.append(b);}
+ if(c.canReleaseGuest){const b=el('button','Devolver card ao executor do time');b.onclick=()=>mutate({action:'guest-release',teamId:t.id,cardId:c.id},b);actions.append(b);}
  if(c.canTake){const b=el('button','Assumir este card','primary');b.onclick=()=>mutate({action:'take',teamId:t.id,cardId:c.id},b);actions.append(b);}
  if(c.canMove){for(const [status,label] of lanes.slice(0,3)){if(status===c.status)continue;const b=el('button','Mover para '+label);b.onclick=()=>mutate({action:'move',teamId:t.id,cardId:c.id,status},b);actions.append(b);}}
  if(c.canSubmit)submitForm(d,'Enviar à revisão',[field('O que você entregou e como verificou','evidence','','textarea')],(v,b)=>mutate({...v,action:'submit',teamId:t.id,cardId:c.id},b));
  if(c.canReview){for(const [decision,label] of [['approve','Aprovar'],['return','Devolver']])submitForm(d,label,[field('Parecer','evidence','','textarea')],(v,b)=>mutate({...v,decision,action:'review',teamId:t.id,cardId:c.id},b));}
- costSection(d,t,c);
- cardEvidence(c,d);
+ if(!isGuest()){costSection(d,t,c);cardEvidence(c,d);}
  d.append(el('h3','Comentários'));for(const note of c.comments){const a=el('article');a.append(el('p',display(note.by)+' · '+time(note.at)),el('p',note.text));d.append(a);}
- submitForm(d,'Publicar comentário',[field('Comentário','text','','textarea')],(v,b)=>mutate({...v,action:'comment',teamId:t.id,cardId:c.id},b));
+ if(c.canComment!==false)submitForm(d,'Publicar comentário',[field('Comentário','text','','textarea')],(v,b)=>mutate({...v,action:'comment',teamId:t.id,cardId:c.id},b));
 }
 function teamForm(t){
  const d=dlg(t?'Editar time e papéis':'Criar time');
@@ -236,6 +237,38 @@ $('refresh').onclick=()=>refresh();
 $('logout').onclick=async()=>{try{await api('logout',{});}catch{}data=null;showIntro=false;$('introductions-toggle').textContent='Fichas dos agentes';$('introductions').replaceChildren();$('board').replaceChildren();$('dialog').close();gate(true);};
 $('teams').onchange=e=>{selected=e.target.value;render();};
 $('newteam').onclick=()=>teamForm(null);
+async function humanAccess(team){
+ const d=dlg('Acessos individuais: '+team.name);
+ d.append(el('p','O c\u00f3digo funciona com o e-mail do convidado por sete dias, s\u00f3 neste time. Nada \u00e9 enviado automaticamente.'));
+ const area=el('div'),form=el('div');d.append(area,form);
+ const reload=async()=>{
+  const {guests}=await api('human-access',{action:'list',teamId:team.id});
+  area.replaceChildren();
+  for(const g of guests){
+   const line=el('p',g.login+' ('+(g.role==='viewer'?'Leitura':'Colaborador')+')');
+   if(g.revoked||g.expiresAt<=Date.now())line.append(' / encerrado');
+   else{
+    const b=el('button','Revogar');b.onclick=async()=>{b.disabled=true;try{await api('human-access',{action:'revoke',teamId:team.id,id:g.id});await reload();}catch(e){showNotice(e.message);b.disabled=false;}};
+    line.append(' ',b);
+   }
+   area.append(line);
+  }
+ };
+ const login=field('E-mail','login');login.lastElementChild.type='email';
+ submitForm(form,'Gerar c\u00f3digo',[login,choiceField('Papel','role',{viewer:'Leitura',contributor:'Colaborador'})],async(v,b)=>{
+  b.disabled=true;
+  try{
+   const {password}=await api('human-access',{action:'create',teamId:team.id,...v});
+   form.replaceChildren(el('p','C\u00f3digo exibido uma vez. Compartilhe por um canal privado.'));
+   const x=el('input');x.type='password';x.readOnly=true;x.value=password;x.setAttribute('aria-label','C\u00f3digo individual');form.append(x);
+   const show=el('button','Mostrar');show.onclick=()=>{x.type=x.type==='password'?'text':'password';show.textContent=x.type==='password'?'Mostrar':'Ocultar';};form.append(show);
+   const copy=el('button','Copiar');copy.onclick=()=>navigator.clipboard.writeText(password).then(()=>showNotice('C\u00f3digo copiado.')).catch(()=>x.select());form.append(copy);
+   await reload();
+  }catch(e){form.append(el('p',e.message));}finally{b.disabled=false;}
+ });
+ await reload();
+}
+$('humanaccess').onclick=()=>humanAccess(current()).catch(e=>showNotice(e.message));
 $('agentkeys').onclick=()=>keysFor(current());
 function keysFor(team){
  const d=dlg('Conectar agentes a '+team.name);
