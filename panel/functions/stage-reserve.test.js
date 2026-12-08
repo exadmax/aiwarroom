@@ -1,0 +1,48 @@
+'use strict';
+const {test}=require('node:test'),a=require('node:assert/strict');
+const {registration,activeKey,eligibleCards,moveCards}=require('./agent-durable');
+const {configure,candidate,transfer}=require('./stage-reserve');
+const roles={coordinator:'julia',executor:'jorginho',reviewer:'omeguinha'};
+const at=1_200_001;
+const row=(others={})=>({id:'card-test',status:'working',assignee:'jorginho',reviewer:'omeguinha',
+ stageBudget:{executionMinutes:10,reviewMinutes:10},stageClock:{part:'execute',actor:'jorginho',startedAt:0,dueAt:600000},...others});
+test('reserve is only exposed after grace with known cost and active team credential',()=>{
+ const c=row(), team={id:'team-a',roles,cards:[c]},w={teams:[team]};
+ const primary=registration(team,'executor',0).key;
+ const opts={stage:'execute',actor:'julia',readyMinutes:30,creditCap:2,creditEstimate:1};
+ a.equal(configure(team,{...opts,creditEstimate:3},at),400);
+ a.equal(configure(team,{...opts,creditEstimate:null},at),400);
+ a.equal(configure(team,opts,at),200);
+ const backup=registration(team,'reserve-executor',at).key;
+ a.equal(backup.role,'executor');
+ a.equal(activeKey(backup,{...team,id:'team-b'},at),false);
+ a.equal(candidate(team,c,at,activeKey),null);
+ team.agentKeys=[backup];
+ a.equal(configure(team,{stage:'execute',actor:null},at),409);
+ a.deepEqual(eligibleCards(team,w,backup,at),[]);
+ a.equal(candidate(team,c,900000,activeKey),null);
+ a.equal(candidate(team,row({stageClock:{...c.stageClock,connectionPausedAt:30000}}),at,activeKey),null);
+ a.equal(candidate(team,row({reviewer:'julia'}),at,activeKey),null);
+ a.equal(candidate(team,c,at+30*60000,activeKey),null);
+ a.equal(transfer(team,c,at,activeKey).actor,'julia');
+ a.equal(c.status,'queued');a.equal(c.reviewer,'omeguinha');a.equal(c.stageClock,undefined);
+ a.equal(c.history.at(-1).event,'fallback_assigned');
+ a.equal(transfer(team,c,at,activeKey),null);
+ a.equal(moveCards(team,w,primary,'replies',{id:c.id,text:'Late duplicate'},at)[0],404);
+ a.equal(moveCards(team,w,backup,'claim',{id:c.id},at+4)[0],200);
+ a.equal(moveCards(team,w,backup,'replies',{id:c.id,text:'Independent review pending'},at+5)[0],200);
+ a.equal(moveCards(team,w,backup,'review',{id:c.id,decision:'approve',text:'No'},at+6)[0],409);
+});
+test('review reserve cannot be the executor and keeps the original delivery',()=>{
+ const c=row({status:'review',stageClock:{part:'review',actor:'omeguinha',startedAt:0,dueAt:600000},history:[{event:'delivered',text:'original'}]});
+ const team={id:'team-a',roles,cards:[c]};
+ const opts={stage:'review',actor:'jorginho',readyMinutes:30,creditCap:0,creditEstimate:0};
+ a.equal(configure(team,opts,at),200);
+ team.agentKeys=[registration(team,'reserve-reviewer',at).key];
+ a.equal(candidate(team,c,at,activeKey),null);
+ team.agentKeys[0].revoked=true;
+ a.equal(configure(team,{...opts,actor:'julia'},at),200);
+ team.agentKeys.push(registration(team,'reserve-reviewer',at).key);
+ a.equal(transfer(team,c,at,activeKey).actor,'julia');
+ a.equal(c.status,'review');a.equal(c.assignee,'jorginho');a.equal(c.history[0].text,'original');
+});
