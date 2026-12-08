@@ -8,6 +8,8 @@ const el=(tag,text,cls)=>{const x=document.createElement(tag);if(text!==undefine
 const isGuest=()=>data?.access==='guest';
 const teamAgents=t=>(t?.agentRoster??Object.keys(names).filter(id=>id!=='diogo').map(id=>({id,active:true}))).filter(a=>a.active).map(a=>a.id);
 const teamPeople=t=>['diogo',...teamAgents(t)];
+const newTeamPeople=['diogo','julia','jorginho'];
+const stagePeople=(t,role)=>['diogo',t.roles?.[role],t.reserves?.[role==='executor'?'execute':'review']?.actor].filter(id=>id==='diogo'||teamAgents(t).includes(id));
 const knownLabel=id=>current()?.agentRoster?.find(a=>a.id===id)?.label??(Object.hasOwn(names,id)?names[id]:null);
 const display=id=>typeof id==='string'&&/^g-[a-f0-9]{32}$/.test(id)?'Convidado '+id.slice(2,10):knownLabel(id)||id||'Sem responsável';
 const time=v=>v?new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}).format(new Date(v)):'';
@@ -256,7 +258,7 @@ function openCard(t,c){
 function teamForm(t){
  const d=dlg(t?'Editar time e papéis':'Criar time');
  const roles=t?.roles||{coordinator:'diogo',executor:'diogo',reviewer:'julia'};
- const fields=[field('Nome','name',t?.name||''),field('Coordenação','coordinator',roles.coordinator,'select',teamPeople(t)),field('Execução','executor',roles.executor,'select',teamPeople(t)),field('Revisão','reviewer',roles.reviewer,'select',teamPeople(t))];
+ const fields=[field('Nome','name',t?.name||''),field('Coordenação','coordinator',roles.coordinator,'select',t?teamPeople(t):newTeamPeople),field('Execução','executor',roles.executor,'select',t?teamPeople(t):newTeamPeople),field('Revisão','reviewer',roles.reviewer,'select',t?teamPeople(t):newTeamPeople)];
  if(!t?.projectId)fields.push(choiceField('Projeto','projectId',{'':'Sem projeto',...Object.fromEntries((data.projects??[]).filter(p=>!p.archived).map(p=>[p.id,p.name]))}));
  submitForm(d,'Salvar time',fields,(v,b)=>mutate({action:t?'team-edit':'team-create',teamId:t?.id,name:v.name,projectId:v.projectId||null,roles:v},b));
 }
@@ -434,8 +436,8 @@ function capacityPreview(d,selectors){
 }
 $('newcard').onclick=()=>{
  const t=current(),d=dlg('Criar card');
- const executor=field('Respons\u00e1vel','assignee',t.roles.executor,'select',['diogo',t.roles.executor]);
- const reviewer=field('Revisor independente','reviewer',t.roles.reviewer,'select',['diogo',t.roles.reviewer]);
+ const executor=field('Respons\u00e1vel','assignee',t.roles.executor,'select',stagePeople(t,'executor'));
+ const reviewer=field('Revisor independente','reviewer',t.roles.reviewer,'select',stagePeople(t,'reviewer'));
  submitForm(d,'Salvar card',[field('T\u00edtulo','title'),field('Descri\u00e7\u00e3o','note','','textarea'),executor,reviewer,milestoneSelect(t)],(v,b)=>mutate({...v,action:'card-create',teamId:t.id},b));
  capacityPreview(d,[executor.lastElementChild,reviewer.lastElementChild]);
 };

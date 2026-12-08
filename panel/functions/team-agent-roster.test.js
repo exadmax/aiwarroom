@@ -69,3 +69,18 @@ test('disabled legacy actor remains inactive without affecting the pilot',()=>{
  assert.equal(members(team).find(x=>x.id==='omeguinha').active,false);
  assert.equal(registration(team,'reviewer',t),null);
 });
+
+test('new teams start with two agents, and cards require a reachable slot',()=>{
+ const work={teams:[],comments:{}};
+ const d=(action,body)=>editWorkspace(work,[],{action,teamId:id,...body},t,()=>id);
+ const roles={coordinator:'diogo',executor:'jorginho',reviewer:'julia'};
+ assert.equal(d('team-create',{name:'New',roles:{...roles,reviewer:'jorginho'}}),400);
+ assert.equal(d('team-create',{name:'New',roles}),200);
+ assert.deepEqual(work.teams[0].agentRoster.map(x=>x.id),['julia','jorginho']);
+ assert.equal(d('agent-add',{actor:'new-reviewer',label:'New reviewer'}),200);
+ const request={title:'Fixture',note:'Fixture delivery',assignee:'jorginho',reviewer:'new-reviewer'};
+ assert.equal(d('card-create',request),400);
+ assert.equal(d('team-edit',{name:'New',roles:{...roles,reviewer:'new-reviewer'}}),200);
+ assert.equal(d('card-create',request),200);
+ assert.equal(d('card-create',{...request,assignee:'new-reviewer'}),400);
+});

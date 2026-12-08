@@ -137,11 +137,12 @@ function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
   if(action==='team-create' || action==='team-edit'){
     const name=clean(body.name,70);
     const roles=body.roles;
-    if(!name || !roles || !['coordinator','executor','reviewer'].every(r=>roster.isPerson(action==='team-create'?null:team,roles[r])))return 400;
+    const selection=action==='team-create'?{agentRoster:roster.initialRoster()}:team;
+    if(!name || !roles || roles.executor===roles.reviewer || !['coordinator','executor','reviewer'].every(r=>roster.isPerson(selection,roles[r])))return 400;
     if(body.projectId!=null&&!activeProject(work,body.projectId))return 404;
     if(action==='team-create'){
       if(work.teams.length>=15)return 429;
-      work.teams.push({id:makeId(),name,projectId:body.projectId??null,durableOnly:true,roles:{coordinator:roles.coordinator,executor:roles.executor,reviewer:roles.reviewer},archived:false,cards:[]});
+      work.teams.push({id:makeId(),name,projectId:body.projectId??null,durableOnly:true,agentRoster:selection.agentRoster,roles:{coordinator:roles.coordinator,executor:roles.executor,reviewer:roles.reviewer},archived:false,cards:[]});
     }else{
       if(!team || team.archived)return 404;
       if(team.projectId&&body.projectId!=null&&team.projectId!==body.projectId)return 409;
@@ -164,7 +165,7 @@ function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
     const solo=mode===soloMode;
     if(solo){
       if(!roster.isAgent(team,'julia')||team.roles?.coordinator!=='julia'||body.assignee!=='julia'||body.reviewer!=null)return 400;
-    }else if(!roster.isPerson(team,body.assignee)||!roster.isPerson(team,body.reviewer)||body.assignee===body.reviewer)return 400;
+    }else if(!roster.canAssign(team,body.assignee,'executor')||!roster.canAssign(team,body.reviewer,'reviewer')||body.assignee===body.reviewer)return 400;
     const unlockAfter=body.unlockAfter||null;
     if(unlockAfter&&!milestones(work,team.id).some(m=>m.id===unlockAfter))return 400;
     if(team.cards.length>=24)return 429;

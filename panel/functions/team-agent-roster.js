@@ -7,6 +7,8 @@ const validAgentId=id=>typeof id==='string'&&validId.test(id)&&!['diogo','constr
 const members=t=>Array.isArray(t?.agentRoster)?t.agentRoster:defaults.map(a=>({...a,active:!(t?.inactiveAgents??[]).includes(a.id)}));
 const isAgent=(t,id)=>validAgentId(id)&&members(t).some(a=>a.id===id&&a.active===true);
 const isPerson=(t,id)=>id==='diogo'||isAgent(t,id);
+const initialRoster=()=>defaults.filter(a=>a.id!=='omeguinha').map(a=>({...a}));
+const canAssign=(t,id,role)=>id==='diogo'||(isAgent(t,id)&&(t?.roles?.[role]===id||t?.reserves?.[role==='executor'?'execute':'review']?.actor===id));
 function manageAgents(work,t,body,at){
  if(!t||t.archived)return 404;
  const id=body.actor;
@@ -64,8 +66,8 @@ function manageAgents(work,t,body,at){
    if(c.status==='working')c.status='queued';
    if(c.status==='review')budget.start(c,reviewer,'review',at);
   }
-  c.history=[...(c.history??[]),{event:'agent_reassigned',at,by:'diogo',nextOwner,text:'Agente desativado: '+id+'.'}];
+  c.history=[...(c.history??[]),{event:'agent_reassigned',at,by:'diogo',nextOwner,text:'Agente desativado: '+id+'.'}].slice(-30);
  }
  return 200;
 }
-module.exports={members,isAgent,isPerson,manageAgents};
+module.exports={members,isAgent,isPerson,manageAgents,initialRoster,canAssign};
