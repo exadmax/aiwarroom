@@ -13,6 +13,7 @@ const roles=new Set(['executor','reviewer','solo']);
 const sourceRole=slot=>slot==='reserve-executor'?'executor':slot==='reserve-reviewer'?'reviewer':slot;
 const actorFor=(team,slot)=>slot==='reserve-executor'?team.reserves?.execute?.actor:slot==='reserve-reviewer'?team.reserves?.review?.actor:slot==='solo'?(team.roles?.coordinator==='julia'?'julia':null):team.roles?.[slot];
 const {isAgent}=require('./team-agent-roster');
+const chat=require('./project-chat');
 const age=90*86400000;
 function startStage(card,actor,stage,at){
  if(!actor)return;
@@ -101,14 +102,14 @@ function createDurableHandler({getDb,now=Date.now}){
  return async(req,res)=>{
    res.set('Cache-Control','private, no-store');
    res.set('X-Content-Type-Options','nosniff');
-   const path=/^\/v1\/(inbox|meetings|meeting-message|meeting-emergency|meeting-ack|claim|replies|review|progress|ack|eta|finish-solo|attachments|attachment)$/.exec(req.path);
+   const path=/^\/v1\/(inbox|meetings|meeting-message|meeting-emergency|meeting-ack|claim|replies|review|progress|ack|eta|finish-solo|attachments|attachment|project-chat)$/.exec(req.path);
    if(!path)return res.status(404).json({error:'NOT_FOUND'});
    const evidence=['attachments','attachment'].includes(path[1]);
    if(!evidence&&req.method!==(['inbox','meetings'].includes(path[1])?'GET':'POST'))return res.status(405).json({error:'METHOD_NOT_ALLOWED'});
    const token=req.get('X-AIWarRoom-Key');
    if(!keySyntax.test(token??''))return res.status(401).json({error:'UNAUTHORIZED'});
    if(req.rawBody?.length>(path[1]==='attachments'?4200000:4096))return res.status(413).json({error:'TOO_LARGE'});
-   if(req.method==='POST'&&(!req.is('application/json')||!req.body||(path[1]!=='meeting-emergency'&&!uuid.test(req.body.id??''))))return res.status(400).json({error:'INVALID_BODY'});
+   if(req.method==='POST'&&(!req.is('application/json')||!req.body||(!['meeting-emergency','project-chat'].includes(path[1])&&!uuid.test(req.body.id??''))))return res.status(400).json({error:'INVALID_BODY'});
    try{
      const db=getDb(),ref=db.doc('warRoomAgentKeys/'+saltless(token)),workRef=db.doc('humanWarRoom/control'),at=now();
      if(evidence){
@@ -138,6 +139,10 @@ function createDurableHandler({getDb,now=Date.now}){
        const work=(await tx.get(workRef)).data(),team=work?.teams?.find(t=>t.id===key.teamId);
        if(!activeKey(key,team,at))return [401,{error:'UNAUTHORIZED'}];
        const action=path[1];
+       if(action==='project-chat'){
+         if(!chat.chatTeam(work,team.id)||(req.body.projectId!=null&&req.body.projectId!==team.projectId))return [404,{error:'CHAT_PROJECT_NOT_FOUND'}];
+         return chat.chatTransaction({db,tx,team,identity:chat.agentChat(team,key),body:req.body,at:now()});
+       }
        if(action==='meeting-emergency'&&(key.role!=='solo'||key.actor!==team.roles?.coordinator))return [403,{error:'NOT_ALLOWED'}];
        const [code,out,changed]=['meeting-message','meeting-emergency','meeting-ack'].includes(action)
         ? (([code,out])=>[code,out,code<300&&!out.duplicate])(meetings.editMeeting(work,team,{...req.body,action},key.actor,at,randomUUID))

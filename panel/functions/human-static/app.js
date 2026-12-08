@@ -78,7 +78,7 @@ function render(){
  note.hidden=isGuest()||!lastRelease;
  note.textContent=lastRelease?'\u00daltimo release avaliado para o Pages: PR #'+lastRelease.pr+(lastRelease.impact?' / revis\u00e3o enfileirada':' / sem impacto'):'';
  $('scope').textContent=team.pilot?'Quadro dos agentes. Você pode comentar e assumir cards disponíveis.':team.archived?'Time arquivado, sem alterações até restaurar.':'Quadro deste time. Papéis podem ser humanos ou agentes; a entrega só é concluída com revisão independente. Conecte o agente ao papel para enviar cards deste time. O piloto permanece separado.';
- $('projects-admin').hidden=isGuest();$('team-meetings').hidden=!team.projectId||team.archived;$('team-meetings').textContent=team.pendingEmergency?'Reuni\u00f5es ('+team.pendingEmergency+' para confirmar)':'Reuni\u00f5es';$('humanaccess').hidden=isGuest()||team.pilot||team.archived;$('newteam').hidden=isGuest();$('agentkeys').hidden=isGuest()||team.pilot||team.archived;$('agentroster').hidden=isGuest()||team.pilot||team.archived;$('reserve-policy').hidden=isGuest()||team.pilot||team.archived;$('newcard').hidden=isGuest()||team.pilot||team.archived;$('newsolo').hidden=isGuest()||team.pilot||team.archived||team.roles.coordinator!=='julia';$('editteam').hidden=isGuest()||team.pilot||team.archived;$('archive').hidden=isGuest()||team.pilot||team.archived;$('restore').hidden=isGuest()||!team.archived;
+ $('projects-admin').hidden=isGuest();$('team-chat').hidden=isGuest()||team.pilot||team.archived;$('team-meetings').hidden=!team.projectId||team.archived;$('team-meetings').textContent=team.pendingEmergency?'Reuni\u00f5es ('+team.pendingEmergency+' para confirmar)':'Reuni\u00f5es';$('humanaccess').hidden=isGuest()||team.pilot||team.archived;$('newteam').hidden=isGuest();$('agentkeys').hidden=isGuest()||team.pilot||team.archived;$('agentroster').hidden=isGuest()||team.pilot||team.archived;$('reserve-policy').hidden=isGuest()||team.pilot||team.archived;$('newcard').hidden=isGuest()||team.pilot||team.archived;$('newsolo').hidden=isGuest()||team.pilot||team.archived||team.roles.coordinator!=='julia';$('editteam').hidden=isGuest()||team.pilot||team.archived;$('archive').hidden=isGuest()||team.pilot||team.archived;$('restore').hidden=isGuest()||!team.archived;
  renderActivity(team);
  const requests=$('human-requests');
  const waiting=isGuest()?[]:team.cards.filter(c=>c.timeline?.humanRequest);
@@ -268,7 +268,7 @@ $('login').onsubmit=async e=>{
  catch(err){showNotice(err.message);}finally{b.disabled=false;}
 };
 $('refresh').onclick=()=>refresh();
-$('logout').onclick=async()=>{try{await api('logout',{});}catch{}data=null;showIntro=false;$('introductions-toggle').textContent='Fichas dos agentes';$('introductions').replaceChildren();$('board').replaceChildren();$('dialog').close();gate(true);};
+$('logout').onclick=async()=>{leaveProjectChat();if(chatDialog.open)chatDialog.close();try{await api('logout',{});}catch{}data=null;showIntro=false;$('introductions-toggle').textContent='Fichas dos agentes';$('introductions').replaceChildren();$('board').replaceChildren();$('dialog').close();gate(true);};
 $('teams').onchange=e=>{selected=e.target.value;render();};
 $('newteam').onclick=()=>teamForm(null);
 async function teamMeetings(team){
@@ -306,6 +306,84 @@ async function teamMeetings(team){
   if(!isGuest()&&Date.now()>=m.startsAt)submitForm(box,'Encerrar reunião',[field('Decisão e próximos passos','decision','','textarea')],submit('meeting-close',m.id));
  }
 }
+let chatState=null;
+const chatDialog=$('project-chat-dialog');
+const chatHint=$('project-chat-status');
+const chatLog=$('project-chat-log');
+const chatForm=$('project-chat-form');
+const chatSend=chatForm.querySelector('button');
+const chatInput=chatForm.querySelector('textarea');
+const chatCall=(state,action,extra={},keepalive=false)=>fetch('/api/project-chat',{
+ method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',keepalive,
+ body:JSON.stringify({action,projectId:state.projectId,clientId:state.clientId,...(state.roomId?{roomId:state.roomId}:{}),...extra}),
+}).then(async r=>{
+ if(!r.ok){const e=new Error({401:'Sessão expirada. Entre novamente.',403:'Ação não permitida.',404:'Projeto indisponível.',409:'Você saiu da sala. Abra novamente para voltar.',429:'A sala está cheia ou você enviou muito rápido.'}[r.status]??'Não foi possível acessar a sala.');e.status=r.status;throw e;}
+ return r.json();
+});
+function leaveProjectChat(){
+ const old=chatState;chatState=null;
+ clearTimeout(old?.timer);
+ chatLog.replaceChildren();chatInput.value='';chatHint.textContent='';chatSend.disabled=true;
+ if(old?.roomId)chatCall(old,'leave',{},true).catch(()=>{});
+}
+function paintProjectChat(state,room){
+ if(state.at>room.serverTime)return;
+ state.at=room.serverTime;state.roomId=room.roomId;
+ chatHint.textContent=room.connections+' '+(room.connections===1?'conexão ativa':'conexões ativas')+'.';
+ chatSend.disabled=false;
+ const tip=room.messages.at(-1)?.id??'';
+ if(state.last!==tip){
+  state.last=tip;
+  chatLog.replaceChildren(...(room.messages.length?room.messages.map(m=>{
+   const node=el('li');
+   node.append(el('strong',m.label+(m.kind==='agent'?' · agente':'')+' · '+time(m.at)),el('p',m.text));
+   return node;
+  }):[el('li','Nenhuma mensagem nesta sessão.')]));
+  chatLog.scrollTop=chatLog.scrollHeight;
+ }
+}
+async function chatTick(state){
+ if(chatState!==state)return;
+ if(!state.sending){
+  try{const room=await chatCall(state,'sync');if(chatState===state)paintProjectChat(state,room);}
+  catch(e){
+   if(chatState!==state)return;
+   if([401,403,404,409].includes(e.status)){leaveProjectChat();chatHint.textContent=e.message;return;}
+   chatHint.textContent='Conexão interrompida. Tentando reconectar...';chatSend.disabled=true;
+  }
+ }
+ if(chatState===state)state.timer=setTimeout(()=>chatTick(state),6000);
+}
+async function enterProjectChat(project){
+ if(chatDialog.open)return;
+ $('project-chat-title').textContent='Sala de chat · '+project.name;
+ chatHint.textContent='Entrando...';chatLog.replaceChildren();
+ chatSend.disabled=true;
+ const state={projectId:project.id,clientId:crypto.randomUUID(),roomId:null,last:null,sending:false};
+ chatState=state;chatDialog.showModal();
+ try{
+  const room=await chatCall(state,'join');state.roomId=room.roomId;
+  if(chatState!==state){chatCall(state,'leave',{},true).catch(()=>{});return;}
+  paintProjectChat(state,room);state.timer=setTimeout(()=>chatTick(state),6000);
+ }catch(e){if(chatState===state){leaveProjectChat();chatHint.textContent=e.message;}}
+}
+chatForm.onsubmit=async event=>{
+ event.preventDefault();const state=chatState;
+ const text=chatInput.value.trim();
+ if(!state?.roomId||state.sending||!text)return;
+ state.sending=true;chatSend.disabled=true;
+ try{const room=await chatCall(state,'message',{text});if(chatState===state){chatInput.value='';paintProjectChat(state,room);}}
+ catch(e){if(chatState===state){if([401,403,404,409].includes(e.status))leaveProjectChat();chatHint.textContent=e.message;}}
+ finally{state.sending=false;if(chatState===state)chatSend.disabled=false;}
+};
+chatDialog.addEventListener('close',leaveProjectChat);
+$('project-chat-leave').onclick=()=>{leaveProjectChat();chatDialog.close();};
+window.addEventListener('pagehide',()=>{leaveProjectChat();if(chatDialog.open)chatDialog.close();});
+$('team-chat').onclick=()=>{
+ const project=data.projects?.find(p=>p.id===current()?.projectId&&!p.archived);
+ if(project){enterProjectChat(project);return;}
+ showNotice('Em Projetos, crie ou abra um projeto. Em Editar time e papéis, vincule este time para abrir sua sala.');
+};
 $('team-meetings').onclick=()=>teamMeetings(current()).catch(e=>showNotice(e.message));
 $('projects-admin').onclick=()=>{
  const d=dlg('Projetos');
@@ -314,6 +392,7 @@ $('projects-admin').onclick=()=>{
  for(const p of data.projects??[]){
   d.append(el('h3',p.name+(p.archived?' (arquivado)':'')));
   if(p.archived){submitForm(d,'Restaurar projeto',[],submit('project-restore',p.id));continue;}
+  const chatButton=el('button','Sala de chat');chatButton.onclick=()=>{$('dialog').close();enterProjectChat(p);};d.append(chatButton);
   const peers=data.teams.filter(t=>t.projectId===p.id&&!t.archived);
   d.append(el('p',peers.length?peers.map(t=>t.name).join(', '):'Sem times ativos'));
   submitForm(d,'Salvar nome',[field('Nome','name',p.name)],submit('project-edit',p.id));
