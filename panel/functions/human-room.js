@@ -195,6 +195,18 @@ function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
     append(card,'coordination_assigned',at);
     return 200;
   }
+  if(action==='card-hold'||action==='card-resume'){
+    if(pilot||card.status==='done')return 409;
+    const hold=timeline(card,cardView(card,false,at)).coordinationHold;
+    if(action==='card-resume'){
+      if(hold)append(card,'coordination_resumed',at);
+      return 200;
+    }
+    const reason=clean(body.reason,320);
+    if(!reason)return 400;
+    if(hold?.text!==reason)append(card,'coordination_held',at,reason);
+    return 200;
+  }
   if(action==='comment'){
     const value=clean(body.text,700);
     if(!value)return 400;

@@ -149,3 +149,27 @@ test('projects keep legacy teams stable and separate teams and guest views',()=>
  assert.equal(apply('team-restore',{teamId:'team-alpha'}),409);
  assert.equal(viewWorkspace(w,rows,t).teams.find(x=>x.id==='team-beta').cards.length,1);
 });
+
+test('admin hold preserves agent assignments and stage; resume or execution clears it',()=>{
+ const teamId='team-0001',cardId='card-0001';
+ const card={id:cardId,title:'Example',status:'queued',assignee:'jorginho',reviewer:'omeguinha',createdAt:t,history:[]};
+ const w={teams:[{id:teamId,name:'Example',roles:{coordinator:'diogo',executor:'jorginho',reviewer:'omeguinha'},cards:[card]}],comments:{}};
+ const act=(action,extra={})=>editWorkspace(w,[],{action,teamId,cardId,...extra},t+1);
+ const view=()=>viewWorkspace(w,[],t+2).teams.find(x=>x.id===teamId).cards[0];
+ assert.equal(act('card-hold',{reason:' '}),400);
+ assert.equal(act('card-hold',{reason:'Wait for client receipt'}),200);
+ assert.equal(act('card-hold',{reason:'Wait for client receipt'}),200);
+ assert.equal(card.history.length,1);
+ assert.equal(view().timeline.waiting,'coordination');
+ assert.equal(view().timeline.coordinationHold.text,'Wait for client receipt');
+ assert.equal(card.status,'queued');
+ assert.equal(card.assignee,'jorginho');
+ assert.equal(card.reviewer,'omeguinha');
+ assert.equal(act('card-resume'),200);
+ assert.equal(view().timeline.coordinationHold,undefined);
+ assert.equal(act('card-hold',{reason:'Wait for client receipt'}),200);
+ card.history.push({event:'claimed',by:'jorginho',at:t+2});
+ assert.equal(view().timeline.coordinationHold,undefined);
+ card.status='done';
+ assert.equal(act('card-hold',{reason:'Do not reopen'}),409);
+});
