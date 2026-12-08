@@ -1,0 +1,20 @@
+'use strict';
+const {test}=require('node:test'),a=require('node:assert/strict');
+const {registerRelease}=require('./pages-release');
+test('one Pages job per relevant merge, with independent review and a no-impact audit',()=>{
+ const team={roles:{executor:'jorginho',reviewer:'omeguinha'},cards:[]};
+ const run=(body,at=10)=>registerRelease(team,body,at,()=> 'generated-card');
+ const version={commit:'a'.repeat(40),pr:40,impact:true};
+ a.equal(run({...version,commit:'bad'}),400);
+ a.equal(run(version),200);
+ a.equal(run(version,20),200);
+ a.equal(run({...version,impact:false}),409);
+ a.equal(team.cards.length,1);
+ a.equal(team.cards[0].assignee,'jorginho');
+ a.equal(team.cards[0].reviewer,'omeguinha');
+ a.match(team.cards[0].note,/exadmax\/aiwarroom\/pull\/40/);
+ a.equal(run({commit:'b'.repeat(40),pr:41,impact:false}),200);
+ a.equal(team.cards.length,1);
+ a.equal(team.pagesReleases[1].cardId,null);
+ a.equal(registerRelease({roles:{executor:'jorginho',reviewer:'jorginho'},cards:[]},version,0,()=> 'wrong'),404);
+});

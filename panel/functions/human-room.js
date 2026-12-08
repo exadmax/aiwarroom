@@ -6,6 +6,7 @@ const {recordCost}=require('./card-cost');
 const guests=require('./human-guests');
 const meetings=require('./project-meetings');
 const {activeProject,editProject,visibleProjects}=require('./projects');
+const {registerRelease}=require('./pages-release');
 const budget=require('./card-stage-budget');
 const {timeline}=require('./card-timeline');
 const {isSolo,mode:soloMode}=require('./solo-card');
@@ -129,6 +130,7 @@ function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
     work.milestoneAcceptances??={};work.milestoneAcceptances[teamId]??={};
     work.milestoneAcceptances[teamId][m.id]={proof,at,by:'diogo'};return 200;
   }
+  if(action==='pages-release-register')return registerRelease(team,body,at,makeId);
   if(action==='reserve-policy')return !team||team.archived?404:reserve.configure(team,body,at);
   if(['project-create','project-edit','project-archive','project-restore'].includes(action))return editProject(work,body,makeId);
   if(action==='team-create' || action==='team-edit'){
@@ -276,7 +278,7 @@ function viewWorkspace(work,pilotRows,at,guest=null) {
   return {now:at,projects:visibleProjects(work,guest),...(guest?{access:'guest',actor:guest.id,guestCanContribute:guest.role==='contributor'}:{}),teams:[
     ...(!guest?[{id:'pilot',name:'War Room · agentes e humanos',pilot:true,archived:false,roles:{coordinator:'julia',executor:'jorginho',reviewer:'omeguinha'},
       milestones:milestones(work,'pilot',pilotRows),cards:cards(pilotRows,true,'pilot')}]:[]),
-    ...work.teams.filter(t=>!guest||(!t.archived&&t.id===guest.teamId)).map(t=>({id:t.id,name:t.name,projectId:t.projectId??null,pendingEmergency:guest?0:meetings.list(work,t).filter(m=>m.urgent&&m.status!=='closed'&&m.notices?.some(n=>n.to==='diogo'&&n.state==='pending')).length,roles:t.roles,archived:t.archived,reserves:guest?{}:t.reserves??{},agentKeys:(guest?[]:t.agentKeys??[]).map(({id,role,slot,actor,expiresAt,revoked})=>({id,role,...(slot?{slot}:{}),actor,expiresAt,revoked})),milestones:t.archived?[]:milestones(work,t.id),cards:t.archived?[]:cards(t.cards,false,t.id,t)}))
+    ...work.teams.filter(t=>!guest||(!t.archived&&t.id===guest.teamId)).map(t=>({id:t.id,name:t.name,projectId:t.projectId??null,pendingEmergency:guest?0:meetings.list(work,t).filter(m=>m.urgent&&m.status!=='closed'&&m.notices?.some(n=>n.to==='diogo'&&n.state==='pending')).length,roles:t.roles,archived:t.archived,pagesReleases:guest?[]:t.pagesReleases??[],reserves:guest?{}:t.reserves??{},agentKeys:(guest?[]:t.agentKeys??[]).map(({id,role,slot,actor,expiresAt,revoked})=>({id,role,...(slot?{slot}:{}),actor,expiresAt,revoked})),milestones:t.archived?[]:milestones(work,t.id),cards:t.archived?[]:cards(t.cards,false,t.id,t)}))
   ]};
 }
 function mint(key,at) {
