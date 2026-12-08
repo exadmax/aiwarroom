@@ -81,10 +81,16 @@ exports.agentBridgeStaging = onRequest({
 });
 
 const humanLogin = defineSecret('AIWARROOM_HUMAN_LOGIN');
+const { livekitCloudURL } = require('./project-media');
+// The Firebase CLI passes plain dotenv values to function discovery. The public URL
+// opts this function into Secret Manager; never resolve or require secret values here.
+const mediaSecrets=livekitCloudURL(process.env.AIWARROOM_LIVEKIT_URL)?[
+  defineSecret('AIWARROOM_LIVEKIT_API_KEY'),defineSecret('AIWARROOM_LIVEKIT_API_SECRET'),
+]:[];
 const { createHumanHandler } = require('./human-room');
 exports.humanWarRoom = onRequest({
   region:'us-central1',invoker:'public',minInstances:0,maxInstances:1,
-  memory:'256MiB',concurrency:8,timeoutSeconds:15,secrets:[humanLogin],
+  memory:'256MiB',concurrency:8,timeoutSeconds:15,secrets:[humanLogin,...mediaSecrets],
 }, createHumanHandler({getDb:getFirestore,getConfig:()=>JSON.parse(humanLogin.value())}));
 
 const {createDurableHandler}=require('./agent-durable');

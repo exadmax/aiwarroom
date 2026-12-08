@@ -6,14 +6,19 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const maxTtlSec=45;
 const secretLike=/^[\x21-\x7e]{8,256}$/;
 
-function readConfig(env=process.env){
+function livekitCloudURL(url){
+ if(typeof url!=='string'||url.trim()!==url)return null;
  try{
-  const {AIWARROOM_LIVEKIT_URL:url,AIWARROOM_LIVEKIT_API_KEY:apiKey,AIWARROOM_LIVEKIT_API_SECRET:apiSecret}=env;
-  if(typeof url!=='string'||typeof apiKey!=='string'||typeof apiSecret!=='string'||!secretLike.test(apiKey)||!secretLike.test(apiSecret)||apiSecret.length<24)return null;
   const u=new URL(url);
   if(u.protocol!=='wss:'||!/^[a-z0-9][a-z0-9-]{0,62}\.livekit\.cloud$/.test(u.hostname)||u.port||u.username||u.password||u.pathname!=='/'||u.search||u.hash)return null;
-  return {url:u.origin,apiKey,apiSecret};
+  return u.origin;
  }catch{return null;}
+}
+function readConfig(env=process.env){
+ const {AIWARROOM_LIVEKIT_URL:input,AIWARROOM_LIVEKIT_API_KEY:apiKey,AIWARROOM_LIVEKIT_API_SECRET:apiSecret}=env;
+ const url=livekitCloudURL(input);
+ if(!url||typeof apiKey!=='string'||typeof apiSecret!=='string'||!secretLike.test(apiKey)||!secretLike.test(apiSecret)||apiSecret.length<24)return null;
+ return {url,apiKey,apiSecret};
 }
 const requestValid=body=>Boolean(body&&typeof body.clientId==='string'&&typeof body.roomId==='string'&&uuid.test(body.clientId)&&uuid.test(body.roomId));
 const digest=(...items)=>createHash('sha256').update(JSON.stringify(items)).digest('hex');
@@ -35,4 +40,4 @@ async function issueToken(config,grant){
   canPublishSources:[TrackSource.MICROPHONE,TrackSource.CAMERA],canUpdateOwnMetadata:false});
  return {url:config.url,token:await token.toJwt(),expiresIn:grant.ttl};
 }
-module.exports={readConfig,requestValid,checkPresence,issueToken,maxTtlSec};
+module.exports={livekitCloudURL,readConfig,requestValid,checkPresence,issueToken,maxTtlSec};
