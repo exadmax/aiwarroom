@@ -1,7 +1,7 @@
 'use strict';
 const {createHash,timingSafeEqual}=require('node:crypto');
 const {isMilestoneBlocked}=require('./milestones');
-const waitReasons=new Set(['person','connection']);
+const waitReasons=new Set(['person','connection','human_decision','human_approval','human_access']);
 const statuses=new Set(['working','waiting','noted']);
 const id=/^[a-f0-9-]{36}$/;
 const scope=(c,actor,pilot)=>actor.id==='omeguinha' ? pilot&&c.omegaTraining===true&&c.reviewer===actor.id : [c.assignee,c.reviewer].includes(actor.id);

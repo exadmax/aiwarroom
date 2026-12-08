@@ -248,7 +248,7 @@
                   },
                   "waitReason": {
                     "type": "string",
-                    "enum": ["person", "connection"],
+                    "enum": ["person", "connection", "human_decision", "human_approval", "human_access"],
                     "description": "Optional; only valid when state is waiting."
                   },
                   "eventId": {

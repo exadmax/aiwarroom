@@ -6,12 +6,12 @@ function timeline(card,view){
  const current=[...(card.history??[])].reverse().find(e=>stageChanges.has(e.event)||
   (e.event==='progress'&&e.by===responsible&&e.state!=='noted'));
  const explicit=current?.event==='progress'&&current.state==='waiting'?
-  ({person:'blocked_person',connection:'connection'})[current.waitReason]:null;
+  ({person:'blocked_person',connection:'connection',human_decision:'human_decision',human_approval:'human_approval',human_access:'human_access'})[current.waitReason]:null;
  const waiting=view.status==='done'?null:view.blocked?'dependency':view.expired?'expired':
   explicit??(view.deadline?.state==='unavailable'?'unavailable':view.deadline?.state==='awaiting_eta'?'person':
   view.status==='review'&&!responsible?'reviewer':view.status==='waiting'?'unspecified':null);
  const history=(card.history??[]).filter(e=>labels.has(e?.event)&&Number.isFinite(e.at)).slice(-30)
   .map(e=>({event:e.event,by:e.by??null,at:e.at,...(typeof e.nextOwner==='string'?{nextOwner:e.nextOwner}:{}),...(e.event==='progress'?{state:e.state,text:e.text,...(e.waitReason?{waitReason:e.waitReason}:{})}:{})}));
- return {responsible,waiting,history};
+ return {responsible,waiting,history,...(['human_decision','human_approval','human_access'].includes(waiting)?{humanRequest:{reason:waiting,by:current.by,at:current.at}}:{})};
 }
 module.exports={timeline};
