@@ -28,16 +28,19 @@ async function checkPresence({db,tx,projectId,body,at}){
  const room=(await tx.get(chatRef(db,projectId))).data();
  if(room?.id!==body.roomId)return null;
  const current=room.people.find(p=>p.kind===ownerChat.kind&&p.actor===ownerChat.actor&&p.clientId===body.clientId);
- const ttl=current?Math.min(maxTtlSec,Math.floor((current.until-at)/1000)):0;
+ return current?participantGrant({projectId,roomId:room.id,identity:current.clientId,name:'Diogo',until:current.until,at}):null;
+}
+function participantGrant({projectId,roomId,identity,name,until,at}){
+ const ttl=Math.min(maxTtlSec,Math.floor((until-at)/1000));
  if(!Number.isFinite(ttl)||ttl<5)return null;
- return {ttl,room:'warroom-'+digest(projectId,room.id).slice(0,40),identity:'human-'+digest(projectId,room.id,current.clientId).slice(0,40)};
+ return {ttl,room:'warroom-'+digest(projectId,roomId).slice(0,40),identity:'human-'+digest(projectId,roomId,identity).slice(0,40),name};
 }
 
 async function issueToken(config,grant){
  const {AccessToken,TrackSource}=require('livekit-server-sdk');
- const token=new AccessToken(config.apiKey,config.apiSecret,{identity:grant.identity,name:'Diogo',ttl:grant.ttl});
+ const token=new AccessToken(config.apiKey,config.apiSecret,{identity:grant.identity,name:grant.name,ttl:grant.ttl});
  token.addGrant({roomJoin:true,room:grant.room,canSubscribe:true,canPublish:true,canPublishData:false,
   canPublishSources:[TrackSource.MICROPHONE,TrackSource.CAMERA],canUpdateOwnMetadata:false});
  return {url:config.url,token:await token.toJwt(),expiresIn:grant.ttl};
 }
-module.exports={livekitCloudURL,readConfig,requestValid,checkPresence,issueToken,maxTtlSec};
+module.exports={livekitCloudURL,readConfig,requestValid,checkPresence,participantGrant,issueToken,maxTtlSec};
