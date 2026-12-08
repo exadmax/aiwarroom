@@ -1,0 +1,97 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {registration,createDurableHandler}=require('./agent-durable');
+const {createHumanHandler,mint}=require('./human-room');
+const {randomUUID}=require('node:crypto');
+const {leaseMs}=require('./project-chat');
+const initial=1800000000000,projectA='project-a',projectB='project-b';
+const cfg={login:'owner@example.test',password:'a'.repeat(48),key:'9'.repeat(64)};
+const origin='https://warroom.example.test';
+function setup(){
+ let time=initial, queue=Promise.resolve();
+ const teams=[projectA,projectB].map((pid,i)=>({id:'team-000'+i,projectId:pid,roles:{coordinator:'julia',executor:'jorginho',reviewer:'julia'},cards:[]}));
+ const work={teams,projects:[{id:projectA,name:'Alpha'},{id:projectB,name:'Beta'}],comments:{}};
+ const keys=teams.map(t=>registration(t,'executor',time));
+ const data=new Map([['humanWarRoom/control',structuredClone(work)],...keys.map(k=>['warRoomAgentKeys/'+k.hash,k.key])]);
+ const snap=path=>({data:()=>structuredClone(data.get(path))});
+ const db={doc:path=>({path,get:async()=>snap(path)}),runTransaction(fn){
+  const run=queue.then(()=>fn({get:async ref=>snap(ref.path),set(ref,value){data.set(ref.path,structuredClone(value));},delete(ref){data.delete(ref.path);}}));
+  queue=run.catch(()=>{});return run;
+ }};
+ const call=async(handler,path,body,headers={})=>{
+  const out={code:200,headers:{}};
+  await handler({path,body,method:'POST',is:()=>true,get:k=>headers[k]},
+   {set(k,v){out.headers[k]=v;return this},status(c){out.code=c;return this},json(b){out.body=b;return this}});
+  return out;
+ };
+ const human=createHumanHandler({getDb:()=>db,getConfig:()=>cfg,allowedOrigins:origin,now:()=>time});
+ const agent=createDurableHandler({getDb:()=>db,now:()=>time});
+ const cookie='__session='+mint(cfg.key,time);
+ const h=(body,who=cookie,path='/api/project-chat')=>call(human,path,body,{Cookie:who,Origin:origin});
+ const a=(body,team=0)=>call(agent,'/v1/project-chat',body,{'X-AIWarRoom-Key':keys[team].token});
+ const advance=ms=>{time+=ms;};
+ const chatDocs=()=>[...data.entries()].filter(([path])=>path.startsWith('warRoomProjectChat/'));
+ return {h,a,advance,data,chatDocs,work};
+}
+test('two owner tabs and a real team-key route share one project room; last leave deletes it',async()=>{
+ const {h,a,chatDocs,data,work}=setup(),first=randomUUID(),second=randomUUID(),bot=randomUUID();
+ const join=id=>h({action:'join',projectId:projectA,clientId:id});
+ const [aa,bb]=await Promise.all([join(first),join(second)]);
+ const roomId=aa.body.roomId;
+ assert.equal(bb.body.roomId,roomId);assert.equal(bb.body.connections,2);
+ const agent=await a({action:'join',clientId:bot});assert.equal(agent.body.roomId,roomId);
+ assert.equal(agent.body.connections,3);
+ const b={roomId,projectId:projectA};
+ const sent=await a({action:'message',roomId,clientId:bot,text:'olá',actor:'diogo'});
+ assert.deepEqual(sent.body.messages.map(m=>[m.by,m.kind,m.text]),[['jorginho','agent','olá']]);
+ assert.equal((await h({action:'sync',...b,clientId:first})).body.messages.length,1);
+ assert.equal((await h({action:'leave',...b,clientId:first})).code,200);
+ assert.equal((await h({action:'sync',...b,clientId:second})).body.connections,2);
+ assert.equal((await a({action:'leave',roomId,clientId:bot})).code,200);
+ assert.equal(chatDocs().length,1);
+ assert.equal((await h({action:'leave',...b,clientId:second})).code,200);
+ assert.equal(chatDocs().length,0);
+ assert.deepEqual(data.get('humanWarRoom/control'),work);
+ const rejoin=await join(second);
+ assert.notEqual(rejoin.body.roomId,roomId);assert.deepEqual(rejoin.body.messages,[]);
+ assert.ok(chatDocs()[0][1].expiresAt instanceof Date);
+ assert.equal((await h({action:'leave',...b,clientId:second})).code,200,'old generation leave must not remove a new join');
+ assert.equal(chatDocs().length,1);
+});
+test('heartbeat outlives idle leases; all-expired history is discarded before the racing new joins',async()=>{
+ const {h,advance,chatDocs}=setup(),clientId=randomUUID(),other=randomUUID();
+ const p={projectId:projectA,clientId};
+ const old=(await h({action:'join',...p})).body.roomId;
+ await h({action:'join',projectId:projectA,clientId:other});
+ await h({action:'message',...p,roomId:old,text:'for old session only'});
+ advance(leaseMs-40000);
+ await h({action:'sync',...p,roomId:old});
+ advance(40001);
+ const one=await h({action:'sync',...p,roomId:old});
+ assert.equal(one.body.connections,1);
+ assert.equal(one.body.messages.length,1);
+ advance(leaseMs+10);
+ const [fresh,stale]=await Promise.all([h({action:'join',projectId:projectA,clientId:other}),h({action:'sync',...p,roomId:old})]);
+ assert.equal(stale.code,409);assert.equal(fresh.code,200);
+ assert.notEqual(fresh.body.roomId,old);assert.deepEqual(fresh.body.messages,[]);
+ assert.equal(chatDocs().length,1);
+});
+test('auth blocks unrelated projects and does not expand team guest access',async()=>{
+ const {h,a}=setup(),id=randomUUID();
+ const owner=(await h({action:'join',projectId:projectA,clientId:id})).body;
+ await h({action:'message',projectId:projectA,clientId:id,roomId:owner.roomId,text:'project alpha only'});
+ const other=await a({action:'join',clientId:randomUUID()},1);
+ assert.deepEqual(other.body.messages,[]);
+ assert.equal((await a({action:'join',projectId:projectA,clientId:randomUUID()},1)).code,404);
+ assert.equal((await h({action:'join',projectId:projectA,clientId:id},'')).code,401);
+ assert.equal((await h({action:'join',projectId:'bad-project',clientId:id})).code,404);
+ const guestLogin='guest@example.test';
+ const invitation=await h({action:'create',teamId:'team-0001',login:guestLogin,role:'viewer'},undefined,'/api/human-access');
+ const guest=(await h({login:guestLogin,password:invitation.body.password},undefined,'/api/login')).headers['Set-Cookie'];
+ const guestId=randomUUID();
+ assert.equal((await h({action:'join',projectId:projectA,clientId:guestId},guest)).code,403);
+ const hJoin=await h({action:'join',projectId:projectB,clientId:guestId},guest);
+ assert.equal(hJoin.code,403);
+ assert.equal((await h({action:'message',projectId:projectB,clientId:guestId,roomId:other.body.roomId,text:'not permitted'},guest)).code,403);
+});

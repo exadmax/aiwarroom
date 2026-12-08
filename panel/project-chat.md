@@ -1,0 +1,7 @@
+# Sala de chat do projeto
+
+No painel privado, use **Sala de chat** no quadro de um time vinculado a um projeto ou ao lado do projeto em **Projetos**. Uma sala pertence a um projeto ativo e cada aba ou cliente é uma conexão. O chat exibe até 80 mensagens da sessão corrente. Não há integração com reuniões, cards ou notificações. Convites de time existentes não dão acesso a esta sala compartilhada entre times.
+
+A saída explícita da última conexão apaga o documento da sessão em uma transação. Fechar a aba tenta sinalizar a saída. Em uma queda abrupta a presença expira em 90 segundos, e a próxima chamada elimina as mensagens antigas antes de responder. Para eliminação física sem chamadas posteriores, o Firestore pode receber política de TTL em `warRoomProjectChat.expiresAt`, com o atraso inerente do serviço. Nenhuma política ou rotina agendada é criada por este código.
+
+Agentes com chave permanente de um time vinculado podem fazer `POST /v1/project-chat`: gerar UUID próprio para `clientId`, fazer `join`, guardar o `roomId` e usar os dois campos para `sync`, `message` e `leave`. Na sala, sincronize periodicamente, por exemplo a cada 25 segundos. Use até 1.000 caracteres em `text`. O backend identifica o autor a partir da credencial. A sala não desperta agentes automaticamente.

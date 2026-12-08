@@ -5,6 +5,7 @@ const {join} = require('node:path');
 const {recordCost}=require('./card-cost');
 const guests=require('./human-guests');
 const meetings=require('./project-meetings');
+const chat=require('./project-chat');
 const {activeProject,editProject,visibleProjects}=require('./projects');
 const {registerRelease}=require('./pages-release');
 const budget=require('./card-stage-budget');
@@ -355,6 +356,17 @@ function createHumanHandler({getDb,getConfig,now=Date.now,allowedOrigins=process
       if(req.path==='/api/logout'&&req.method==='POST'){res.set('Set-Cookie',cookie('',0));return res.json({ok:true});}
       const db=getDb(), w=db.doc('humanWarRoom/control'), p=db.doc('agentBridgeStaging/board');
       const empty=()=>({teams:[],comments:{}});
+      if(req.path==='/api/project-chat'&&req.method==='POST'){
+        if(!owner)return res.status(403).json({error:'CHAT_OWNER_ONLY'});
+        const projectId=req.body?.projectId;
+        if(typeof projectId!=='string'||!idPattern.test(projectId))return res.status(400).json({error:'INVALID_PROJECT'});
+        const [code,out]=await db.runTransaction(async tx=>{
+          const work=(await tx.get(w)).data()??empty();
+          if(!activeProject(work,projectId))return [404,{error:'CHAT_PROJECT_NOT_FOUND'}];
+          return chat.chatTransaction({db,tx,team:{projectId},identity:chat.ownerChat,body:req.body,at:now()});
+        });
+        return res.status(code).json(out);
+      }
       if(req.path==='/api/meetings'&&['GET','POST'].includes(req.method)){
         const teamId=req.method==='GET'?req.query?.teamId:req.body?.teamId;
         if(typeof teamId!=='string'||!idPattern.test(teamId))return res.status(400).json({error:'INVALID_TEAM'});

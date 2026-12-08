@@ -24,6 +24,72 @@
     }
   },
   "paths": {
+    "/v1/project-chat": {
+      "post": {
+        "operationId": "salaDeChatDoProjeto",
+        "summary": "Entra, sincroniza, envia texto ou sai da sala temporaria do projeto do time",
+        "description": "Use clientId UUID distinto por conexao. A entrada devolve roomId. Reuse os dois IDs em sync, message ou leave. Envie sync periodicamente durante a participacao (a presenca expira em 90 segundos). Mensagens sao apagadas quando sai a ultima conexao. Nao e uma reuniao agendada, nao tem audio e nao inicia agentes automaticamente.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "action",
+                  "clientId"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "join",
+                      "sync",
+                      "message",
+                      "leave"
+                    ]
+                  },
+                  "clientId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "roomId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Obrigatorio exceto em join."
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "description": "Obrigatorio apenas em message."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Presenca atual com roomId, connections e messages; leave devolve left."
+          },
+          "400": {
+            "description": "Solicitacao invalida."
+          },
+          "401": {
+            "description": "Credencial invalida."
+          },
+          "404": {
+            "description": "O time da credencial nao esta vinculado a um projeto ativo."
+          },
+          "409": {
+            "description": "Sessao expirou ou conexao nao esta ativa; faca join novamente."
+          },
+          "429": {
+            "description": "Sala cheia ou envio rapido demais."
+          }
+        }
+      }
+    },
     "/v1/meeting-emergency": {
       "post": {
         "operationId": "abrirReuniaoEmergencial",
