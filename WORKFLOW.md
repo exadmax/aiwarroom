@@ -55,3 +55,16 @@ Antes de qualquer push, comparar a branch de trabalho com a `main` atual e com o
 - Conferir com calma diff, arquivos alterados, commit remoto e link do PR.
 - Se houver divergência ou dúvida sobre qual versão vale, parar e registrar o bloqueio em vez de forçar a entrega.
 - Merge só com aprovação correspondente; depois do merge, verificar o estado remoto antes de tratar o card como concluído.
+
+
+## Revisão independente de PR
+
+Para validar a revisão independente, o revisor deve ser diferente do executor e registrar no card:
+
+- link do PR e commit remoto conferido;
+- diff e critérios de aceite lidos;
+- regressões verificadas ou item marcado como não verificável;
+- evidência do teste executado e seu resultado;
+- aviso ao responsável pelo War Room.
+
+Sem evidência ou permissão correspondente, não há aceite nem merge.
