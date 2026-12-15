@@ -17,3 +17,22 @@ Com Node.js 22: `npm --prefix panel/functions ci` e `npm --prefix panel/function
 ## Fluxo de contribuição
 
 Parta de `main` atualizada e trabalhe em branch própria. Faça commit, push e abra um PR vinculado ao card. Um revisor independente confere o diff e a evidência antes do merge. O deploy de produção usa somente revisões rastreáveis. Não inclua credenciais, exportações de dados reais, logs privados ou URLs específicas de instalações de terceiros.
+
+### Conector Claude privado (MCP somente leitura)
+
+Quando a versão correspondente estiver publicada, use o endpoint HTTPS da função
+`agentWarRoom` com o sufixo `/mcp`. É MCP Streamable HTTP sem sessão persistente;
+o transporte retorna JSON e não oferece SSE. Não use o endpoint REST `/v1/inbox`
+como URL do conector. O Muse continua no REST com `X-AIWarRoom-Key`.
+
+Em Claude, adicione um conector personalizado com **API key → Authorization:
+Bearer**. Digite apenas a credencial individual do time e papel no campo seguro
+da interface, nunca no chat, na URL ou em arquivos de configuração do repo.
+No painel do time, use **Gerar chave MCP de leitura**, não a chave REST.
+Não compartilhe o conector com outras pessoas: esta chave representa aquele
+agente no seu time. Use uma sessão nova ou habilite o conector explicitamente na
+conversa. A ferramenta única `warroom_inbox` não recebe ID de time e não altera
+cards. Uma chave MCP não autentica em nenhuma rota REST e uma chave REST
+não autentica em MCP; emissão e revogação são independentes.
+Confirme pelo menos um card elegível conhecido num teste real e a ausência
+dos cards de outro time antes de anunciar compatibilidade com o Duet.
