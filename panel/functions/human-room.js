@@ -137,6 +137,8 @@ function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
   if(action==='pages-release-register')return registerRelease(team,body,at,makeId);
   if(action==='reserve-policy')return !team||team.archived?404:reserve.configure(team,body,at);
   if(['project-create','project-edit','project-archive','project-restore'].includes(action))return editProject(work,body,makeId);
+  const maxActiveTeams=15;
+  const atActiveTeamLimit=()=>work.teams.filter(t=>!t.archived).length>=maxActiveTeams;
   if(action==='team-create' || action==='team-edit'){
     const name=clean(body.name,70);
     const roles=body.roles;
@@ -144,7 +146,7 @@ function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
     if(!name || !roles || roles.executor===roles.reviewer || !['coordinator','executor','reviewer'].every(r=>roster.isPerson(selection,roles[r])))return 400;
     if(body.projectId!=null&&!activeProject(work,body.projectId))return 404;
     if(action==='team-create'){
-      if(work.teams.length>=15)return 429;
+      if(atActiveTeamLimit())return 429;
       work.teams.push({id:makeId(),name,projectId:body.projectId??null,durableOnly:true,agentRoster:selection.agentRoster,roles:{coordinator:roles.coordinator,executor:roles.executor,reviewer:roles.reviewer},archived:false,cards:[]});
     }else{
       if(!team || team.archived)return 404;
@@ -158,6 +160,7 @@ function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
     if(!team)return 404;
     if(action==='team-archive' && body.confirm!==team.name)return 409;
     if(action==='team-restore'&&team.projectId&&!activeProject(work,team.projectId))return 409;
+    if(action==='team-restore'&&team.archived&&atActiveTeamLimit())return 429;
     team.archived=action==='team-archive';return 200;
   }
   if(action==='card-create'){
