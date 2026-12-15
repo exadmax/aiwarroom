@@ -16,7 +16,15 @@ const time=v=>v?new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',ho
 function showNotice(s){$('notice').textContent=s;}
 async function api(path,body){
   const r=await fetch('/api/'+path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'});
-  if(!r.ok){const error=new Error({400:'Confira os campos.',401:'Acesso não reconhecido. Confira seu login.',403:'Ação não autorizada.',404:'Não encontrado.',409:'O card ou o time mudou. Atualize o quadro.',429:'Limite do piloto atingido.',413:'Arquivo acima do limite de 3 MB.',503:'O Firebase não respondeu. Tente de novo.'}[r.status]||'Não foi possível concluir.');error.status=r.status;throw error;}
+  if(!r.ok){
+    const limits=new Map([
+      ['ACTIVE_TEAM_LIMIT','Limite de times ativos. Arquive um time ativo antes de criar ou restaurar outro.'],
+      ['ACTIVE_PROJECT_LIMIT','Limite de projetos ativos. Arquive um projeto ativo antes de criar ou restaurar outro.'],
+      ['WORKSPACE_FULL','O espaço de armazenamento do War Room está cheio. Nada foi salvo.'],
+    ]);
+    let specific;
+    if(r.status===429){try{specific=limits.get((await r.json())?.error);}catch{}}
+    const error=new Error(specific||{400:'Confira os campos.',401:'Acesso não reconhecido. Confira seu login.',403:'Ação não autorizada.',404:'Não encontrado.',409:'O card ou o time mudou. Atualize o quadro.',429:'Limite do piloto atingido.',413:'Arquivo acima do limite de 3 MB.',503:'O Firebase não respondeu. Tente de novo.'}[r.status]||'Não foi possível concluir.');error.status=r.status;throw error;}
   return r.json();
 }
 function gate(on){$('gate').hidden=!on;$('room').hidden=on||showIntro;$('introductions').hidden=on||!showIntro;$('introductions-toggle').hidden=on||isGuest();$('logout').hidden=on;}

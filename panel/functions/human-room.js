@@ -519,18 +519,22 @@ function createHumanHandler({getDb,getConfig,now=Date.now,allowedOrigins=process
         return res.json({...viewWorkspace(work.data()??empty(),pilot.data()?.cards??[],at),agentEndpoint,...(mediaConfig?{mediaAvailable:true}:{})});
       }
       if(req.path==='/api/action'&&req.method==='POST'&&req.body&&!Array.isArray(req.body)&&typeof req.body==='object'){
-        const status=await db.runTransaction(async tx=>{
+        const [status,out]=await db.runTransaction(async tx=>{
           const [work,pilot]=await tx.getAll(w,p);
           const value=work.data()??empty(), cards=pilot.data()?.cards??[];
+          const {action,teamId}=req.body;
           const response=editWorkspace(value,cards,req.body,at);
-          if(response===200){
-            if(Buffer.byteLength(JSON.stringify(value),'utf8')>750000 || Buffer.byteLength(JSON.stringify(cards),'utf8')>750000) return 429;
-            if(req.body.teamId==='pilot' && ['take','submit'].includes(req.body.action)) tx.update(p,{cards});
-            else tx.set(w,value);
+          if(response===429){
+            if(['team-create','team-restore'].includes(action))return [429,{error:'ACTIVE_TEAM_LIMIT'}];
+            if(['project-create','project-restore'].includes(action))return [429,{error:'ACTIVE_PROJECT_LIMIT'}];
           }
-          return response;
+          if(response!==200)return [response,{error:'ACTION_REJECTED'}];
+          if(Buffer.byteLength(JSON.stringify(value),'utf8')>750000 || Buffer.byteLength(JSON.stringify(cards),'utf8')>750000)return [429,{error:'WORKSPACE_FULL'}];
+          if(teamId==='pilot' && ['take','submit'].includes(action)) tx.update(p,{cards});
+          else tx.set(w,value);
+          return [200,{ok:true}];
         });
-        return res.status(status).json(status===200?{ok:true}:{error:'ACTION_REJECTED'});
+        return res.status(status).json(out);
       }
       return res.status(404).json({error:'NOT_FOUND'});
     } catch { return res.status(503).json({error:'UNAVAILABLE'}); }
