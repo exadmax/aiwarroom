@@ -152,6 +152,7 @@ function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
       if(!team || team.archived)return 404;
       if(team.projectId&&body.projectId!=null&&team.projectId!==body.projectId)return 409;
       if(body.projectId!=null)team.projectId=body.projectId;
+      if(team.roles?.executor!==roles.executor)for(const k of team.agentKeys??[])if(k.scope==='mcp-execute')k.revoked=true;
       team.name=name;team.roles={coordinator:roles.coordinator,executor:roles.executor,reviewer:roles.reviewer};
     }
     return 200;
@@ -161,7 +162,9 @@ function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
     if(action==='team-archive' && body.confirm!==team.name)return 409;
     if(action==='team-restore'&&team.projectId&&!activeProject(work,team.projectId))return 409;
     if(action==='team-restore'&&team.archived&&atActiveTeamLimit())return 429;
-    team.archived=action==='team-archive';return 200;
+    team.archived=action==='team-archive';
+    if(team.archived)for(const k of team.agentKeys??[])if(k.scope==='mcp-execute')k.revoked=true;
+    return 200;
   }
   if(action==='card-create'){
     if(!team||team.archived)return 404;
@@ -298,7 +301,7 @@ function viewWorkspace(work,pilotRows,at,guest=null) {
   return {now:at,projects:visibleProjects(work,guest),...(guest?{access:'guest',actor:guest.id,guestCanContribute:guest.role==='contributor'}:{}),teams:[
     ...(!guest?[{id:'pilot',name:'War Room · agentes e humanos',pilot:true,archived:false,roles:{coordinator:'julia',executor:'jorginho',reviewer:'omeguinha'},
       milestones:milestones(work,'pilot',pilotRows),cards:cards(pilotRows,true,'pilot')}]:[]),
-    ...work.teams.filter(t=>!guest||(!t.archived&&t.id===guest.teamId)).map(t=>({id:t.id,name:t.name,projectId:t.projectId??null,pendingEmergency:guest?0:meetings.list(work,t).filter(m=>m.urgent&&m.status!=='closed'&&m.notices?.some(n=>n.to==='diogo'&&n.state==='pending')).length,roles:t.roles,...(!guest?{agentRoster:roster.members(t).map(({id,label,active})=>({id,label,active}))}:{}),archived:t.archived,pagesReleases:guest?[]:t.pagesReleases??[],reserves:guest?{}:t.reserves??{},agentKeys:(guest?[]:t.agentKeys??[]).map(({id,role,slot,actor,expiresAt,revoked,scope})=>({id,role,...(slot?{slot}:{}),...(scope?{scope}:{}),actor,expiresAt,revoked})),milestones:t.archived?[]:milestones(work,t.id),cards:t.archived?[]:cards(t.cards,false,t.id,t)}))
+    ...work.teams.filter(t=>!guest||(!t.archived&&t.id===guest.teamId)).map(t=>({id:t.id,name:t.name,projectId:t.projectId??null,pendingEmergency:guest?0:meetings.list(work,t).filter(m=>m.urgent&&m.status!=='closed'&&m.notices?.some(n=>n.to==='diogo'&&n.state==='pending')).length,roles:t.roles,...(!guest?{mcpExecutionEnabled:!t.archived&&t.id===process.env.AIWARROOM_MCP_EXEC_TEAM_ID,agentRoster:roster.members(t).map(({id,label,active})=>({id,label,active}))}:{}),archived:t.archived,pagesReleases:guest?[]:t.pagesReleases??[],reserves:guest?{}:t.reserves??{},agentKeys:(guest?[]:t.agentKeys??[]).map(({id,role,slot,actor,expiresAt,revoked,scope})=>({id,role,...(slot?{slot}:{}),...(scope?{scope}:{}),actor,expiresAt,revoked})),milestones:t.archived?[]:milestones(work,t.id),cards:t.archived?[]:cards(t.cards,false,t.id,t)}))
   ]};
 }
 function mint(key,at) {
