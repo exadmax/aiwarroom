@@ -103,17 +103,51 @@ function inboxProjection(team,work,key,at){
  const cards=eligibleCards(team,work,key,at);
  return {team:{id:team.id,name:team.name,...(team.projectId?{projectId:team.projectId}:{})},agent:key.actor,role:key.role,message:cards[0]??null,cards};
 }
-function createDurableHandler({getDb,now=Date.now}){
+const executeTeam=()=>process.env.AIWARROOM_MCP_EXEC_TEAM_ID;
+function isMcpExecutor(key,teamId){
+ return Boolean(teamId&&key?.scope==='mcp-execute'&&key.teamId===teamId&&key.role==='executor'&&!key.slot);
+}
+function registeredMcpExecutor(key,team){
+ return team?.agentKeys?.some(k=>k.id===key.id&&k.scope==='mcp-execute'&&k.actor===key.actor&&!k.revoked)===true;
+}
+function mcpTransition(team,work,key,mode,args,at){
+ const c=cardScope(team,work,key).find(c=>c.id===args.id);
+ if(!c)return [404,{error:'NOT_FOUND'}];
+ if(mode==='replies'&&c.status==='review'&&args.receiptId===receiptId({...c,receiptCycle:c.receiptCycle-1},key)){
+   const last=c.history?.at(-1);
+   if(last?.event==='delivered'&&last.by===key.actor&&last.text===args.text.trim())return [200,{card:projection(c,at)},false];
+ }
+ if(!phase(c,key))return [409,{error:'WRONG_PHASE'}];
+ if(args.receiptId!==receiptId(c,key))return [409,{error:'STALE_RECEIPT'}];
+ if(mode==='replies'&&(c.status!=='working'||!c.reviewer||c.reviewer===key.actor))return [409,{error:'REVIEW_HANDOFF_REQUIRED'}];
+ return moveCards(team,work,key,mode,args,at);
+}
+function createDurableHandler({getDb,now=Date.now,mcpExecuteTeam=executeTeam}){
  return async(req,res)=>{
    res.set('Cache-Control','private, no-store');
    res.set('X-Content-Type-Options','nosniff');
    if(req.path==='/mcp')return agentMcp(req,res,async token=>{
      const db=getDb(),at=now();
      const key=(await db.doc('warRoomAgentKeys/'+saltless(token)).get()).data();
-     if(key?.scope!=='mcp-read'||key.revoked||key.expiresAt<=at)return null;
+     const canExecute=isMcpExecutor(key,mcpExecuteTeam());
+     if(key?.scope!=='mcp-read'&&!canExecute)return null;
      const work=(await db.doc('humanWarRoom/control').get()).data();
      const team=work?.teams?.find(t=>t.id===key.teamId);
-     return activeKey(key,team,at)?inboxProjection(team,work,key,at):null;
+     return activeKey(key,team,at)&&(!canExecute||registeredMcpExecutor(key,team))?{inbox:inboxProjection(team,work,key,at),canExecute}:null;
+   },async(token,mode,args)=>{
+     const db=getDb(),ref=db.doc('warRoomAgentKeys/'+saltless(token)),workRef=db.doc('humanWarRoom/control');
+     return db.runTransaction(async tx=>{
+       const at=now(),key=(await tx.get(ref)).data();
+       if(!isMcpExecutor(key,mcpExecuteTeam()))return [401,{error:'UNAUTHORIZED'}];
+       const work=(await tx.get(workRef)).data(),team=work?.teams?.find(t=>t.id===key.teamId);
+       if(!activeKey(key,team,at)||!registeredMcpExecutor(key,team))return [401,{error:'UNAUTHORIZED'}];
+       const [code,out,changed]=mcpTransition(team,work,key,mode,args,at);
+       if(changed){
+         if(Buffer.byteLength(JSON.stringify(work),'utf8')>750000)return [429,{error:'WORKSPACE_FULL'}];
+         tx.set(workRef,work);
+       }
+       return [code,out];
+     });
    });
    const path=/^\/v1\/(inbox|meetings|meeting-message|meeting-emergency|meeting-ack|claim|replies|review|progress|ack|eta|finish-solo|attachments|attachment|project-chat)$/.exec(req.path);
    if(!path)return res.status(404).json({error:'NOT_FOUND'});
@@ -169,14 +203,15 @@ function createDurableHandler({getDb,now=Date.now}){
    }catch{return res.status(503).json({error:'UNAVAILABLE'});}
  };
 }
-function keyAdmin(db){
+function keyAdmin(db,mcpExecuteTeam=executeTeam){
  const ref=db.doc('humanWarRoom/control');
  return async(body,at)=>db.runTransaction(async tx=>{
    const w=(await tx.get(ref)).data(), t=w?.teams?.find(x=>x.id===body.teamId);
    if(!t||t.archived)return [404,{error:'TEAM_NOT_FOUND'}];
    const keys=t.agentKeys??[];
-   if(['create','create-mcp-read'].includes(body.action)){
-     const scope=body.action==='create-mcp-read'?'mcp-read':undefined;
+   if(['create','create-mcp-read','create-mcp-execute'].includes(body.action)){
+     const scope=body.action==='create'?undefined:body.action.slice(7);
+     if(scope==='mcp-execute'&&(t.id!==mcpExecuteTeam()||body.role!=='executor'))return [403,{error:'MCP_EXECUTION_NOT_ENABLED'}];
      if(scope&&!['executor','reviewer'].includes(body.role))return [400,{error:'INVALID_ROLE'}];
      const config=registration(t,body.role,at);
      if(!config)return [400,{error:'INVALID_ROLE'}];

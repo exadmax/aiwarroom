@@ -622,13 +622,13 @@ function keysFor(team){
  d.append(el('p','Use uma credencial separada por papel e time. A chave só aparece ao criar. Cole no campo seguro do cliente do agente.'));
  const endpoint=data?.agentEndpoint??'use a URL da função agentWarRoom do seu projeto';
  for(const [role,label] of [['executor','Execução'],['reviewer','Revisão'],...(team.roles.coordinator==='julia'?[['solo','Júlia (solo)']]:[]),...(team.reserves?.execute?[['reserve-executor','Reserva de execução']]:[]),...(team.reserves?.review?[['reserve-reviewer','Reserva de revisão']]:[])]){
-  const actor=role==='reserve-executor'?team.reserves.execute.actor:role==='reserve-reviewer'?team.reserves.review.actor:role==='solo'?'julia':team.roles[role];for(const mode of ['rest',...(['executor','reviewer'].includes(role)?['mcp-read']:[])]){
-  const mcp=mode==='mcp-read',kind=mcp?' · MCP leitura':'',old=(team.agentKeys??[]).find(x=>!x.revoked&&(x.slot??x.role)===role&&(x.scope??'rest')===mode&&x.expiresAt>Date.now());
+  const actor=role==='reserve-executor'?team.reserves.execute.actor:role==='reserve-reviewer'?team.reserves.review.actor:role==='solo'?'julia':team.roles[role];for(const mode of ['rest',...(['executor','reviewer'].includes(role)?['mcp-read']:[]),...(role==='executor'&&(team.mcpExecutionEnabled||team.agentKeys?.some(k=>k.scope==='mcp-execute'&&!k.revoked&&k.expiresAt>Date.now()))?['mcp-execute']:[])]){
+  const mcp=mode!=='rest',kind=mode==='mcp-execute'?' · MCP execução (piloto)':mcp?' · MCP leitura':'',old=(team.agentKeys??[]).find(x=>!x.revoked&&(x.slot??x.role)===role&&(x.scope??'rest')===mode&&x.expiresAt>Date.now());
   d.append(el('h3',label+kind+': '+display(actor)));
   if(old){const b=el('button','Revogar chave');b.onclick=async()=>{b.disabled=true;try{await api('agent-keys',{action:'revoke',teamId:team.id,keyId:old.id});await refresh();keysFor(current());}catch(e){d.append(el('p',e.message));}finally{b.disabled=false;}};d.append(b);continue;}
-  if(actor==='diogo')continue;
-  const b=el('button',mcp?'Gerar chave MCP de leitura para '+label.toLowerCase():'Gerar chave para '+label.toLowerCase());b.onclick=async()=>{b.disabled=true;try{
-   const {token}=await api('agent-keys',{action:mcp?'create-mcp-read':'create',teamId:team.id,role});
+  if(actor==='diogo'||mode==='mcp-execute'&&!team.mcpExecutionEnabled)continue;
+  const b=el('button',mode==='mcp-execute'?'Gerar chave MCP de execução (piloto)':mcp?'Gerar chave MCP de leitura para '+label.toLowerCase():'Gerar chave para '+label.toLowerCase());b.onclick=async()=>{b.disabled=true;try{
+   const {token}=await api('agent-keys',{action:mcp?'create-'+mode:'create',teamId:team.id,role});
    const title=el('h3','Chave criada. Copie agora.');const input=el('input');input.type='password';input.readOnly=true;input.value=token;input.setAttribute('aria-label','Chave que aparece uma vez');
    const copy=el('button','Copiar chave');copy.onclick=()=>navigator.clipboard.writeText(input.value).then(()=>showNotice('Chave copiada.')).catch(()=>input.select());
    d.append(title,el('p','URL: '+endpoint+(mcp?'/mcp':'')),el('p',mcp?'Autenticação: Authorization: Bearer':'Cabeçalho: X-AIWarRoom-Key'),input,copy);await refresh();

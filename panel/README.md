@@ -36,3 +36,22 @@ cards. Uma chave MCP não autentica em nenhuma rota REST e uma chave REST
 não autentica em MCP; emissão e revogação são independentes.
 Confirme pelo menos um card elegível conhecido num teste real e a ausência
 dos cards de outro time antes de anunciar compatibilidade com o Duet.
+
+#### Piloto opcional: execução MCP
+Desligado por padrão. Defina `AIWARROOM_MCP_EXEC_TEAM_ID` com o ID de **um
+único time isolado de teste** nas funções `agentWarRoom` e `humanWarRoom`,
+sem alterar os segredos existentes. Publique primeiro a ponte, antes de
+habilitar emissão no painel. Para desligar, remova a configuração da ponte e
+revogue a chave no painel; trocar o titular de execução ou arquivar o time revoga a chave.
+Não mova o piloto para um time de produção.
+
+Emita separadamente uma chave **MCP de execução (piloto)** para o titular.
+As chaves anteriores não ganham permissões. A chave nova não funciona em REST.
+O conector privado usa o mesmo endpoint e autenticação de leitura; não cole
+uma chave em conversa, URL ou log.
+
+Com essa chave, `warroom_claim` aceita `id` e `receiptId` obtidos de
+`warroom_inbox`. `warroom_submit` usa os mesmos campos mais `text`
+(até 900 caracteres) e exige card em execução e revisor diferente. O card
+passa a revisão, nunca a concluído. O conector não pode reatribuir, aprovar,
+fazer merge, anexar arquivos ou executar links.
