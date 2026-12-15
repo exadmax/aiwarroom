@@ -98,10 +98,23 @@ function moveCards(team,work,key,mode,args,at){
  c.history=[...(c.history??[]),{by:key.actor,at,event,...(['claimed','delivered','returned'].includes(event)?{nextOwner:(event==='delivered'?c.reviewer:c.assignee)??null}:{}),...(text?{text}:{})}].slice(-30);
  return [200,{card:projection(c,at)},true];
 }
+const {agentMcp}=require('./agent-mcp');
+function inboxProjection(team,work,key,at){
+ const cards=eligibleCards(team,work,key,at);
+ return {team:{id:team.id,name:team.name,...(team.projectId?{projectId:team.projectId}:{})},agent:key.actor,role:key.role,message:cards[0]??null,cards};
+}
 function createDurableHandler({getDb,now=Date.now}){
  return async(req,res)=>{
    res.set('Cache-Control','private, no-store');
    res.set('X-Content-Type-Options','nosniff');
+   if(req.path==='/mcp')return agentMcp(req,res,async token=>{
+     const db=getDb(),at=now();
+     const key=(await db.doc('warRoomAgentKeys/'+saltless(token)).get()).data();
+     if(key?.scope!=='mcp-read'||key.revoked||key.expiresAt<=at)return null;
+     const work=(await db.doc('humanWarRoom/control').get()).data();
+     const team=work?.teams?.find(t=>t.id===key.teamId);
+     return activeKey(key,team,at)?inboxProjection(team,work,key,at):null;
+   });
    const path=/^\/v1\/(inbox|meetings|meeting-message|meeting-emergency|meeting-ack|claim|replies|review|progress|ack|eta|finish-solo|attachments|attachment|project-chat)$/.exec(req.path);
    if(!path)return res.status(404).json({error:'NOT_FOUND'});
    const evidence=['attachments','attachment'].includes(path[1]);
@@ -114,28 +127,27 @@ function createDurableHandler({getDb,now=Date.now}){
      const db=getDb(),ref=db.doc('warRoomAgentKeys/'+saltless(token)),workRef=db.doc('humanWarRoom/control'),at=now();
      if(evidence){
        const key=(await ref.get()).data();
-       if(!key||key.revoked||key.expiresAt<=at)return res.status(401).json({error:'UNAUTHORIZED'});
+       if(!key||key.scope!==undefined||key.revoked||key.expiresAt<=at)return res.status(401).json({error:'UNAUTHORIZED'});
        return await evidenceRoute(db,req,res,{actor:key.actor,at,download:path[1]==='attachment',check:async(id,tx,writing)=>{
          const identity=tx?(await tx.get(ref)).data():key;
          const work=(await (tx?tx.get(workRef):workRef.get())).data();
          const team=work?.teams?.find(t=>t.id===identity?.teamId);
-         if(!activeKey(identity,team,at))return false;
+         if(identity?.scope!==undefined||!activeKey(identity,team,at))return false;
          const card=cardScope(team,work,identity).find(c=>c.id===id);
          return Boolean(card&&(!writing||(phase(card,identity)&&(!isSolo(card)||outsideWorkHours(at)))));
        }});
      }
      if(req.method==='GET'){
        const key=(await ref.get()).data();
-       if(!key||key.revoked||key.expiresAt<=at)return res.status(401).json({error:'UNAUTHORIZED'});
+       if(!key||key.scope!==undefined||key.revoked||key.expiresAt<=at)return res.status(401).json({error:'UNAUTHORIZED'});
        const work=(await workRef.get()).data(), team=work?.teams?.find(t=>t.id===key.teamId);
        if(!activeKey(key,team,at))return res.status(401).json({error:'UNAUTHORIZED'});
        if(path[1]==='meetings')return res.json({teamId:team.id,meetings:meetings.meetingTeam(work,team)?meetings.list(work,team):[]});
-       const cards=eligibleCards(team,work,key,at);
-       return res.json({team:{id:team.id,name:team.name,...(team.projectId?{projectId:team.projectId}:{})},agent:key.actor,role:key.role,message:cards[0]??null,cards});
+       return res.json(inboxProjection(team,work,key,at));
      }
      const [status,payload]=await db.runTransaction(async tx=>{
        const key=(await tx.get(ref)).data();
-       if(!key||key.revoked||key.expiresAt<=at)return [401,{error:'UNAUTHORIZED'}];
+       if(!key||key.scope!==undefined||key.revoked||key.expiresAt<=at)return [401,{error:'UNAUTHORIZED'}];
        const work=(await tx.get(workRef)).data(),team=work?.teams?.find(t=>t.id===key.teamId);
        if(!activeKey(key,team,at))return [401,{error:'UNAUTHORIZED'}];
        const action=path[1];
@@ -163,12 +175,14 @@ function keyAdmin(db){
    const w=(await tx.get(ref)).data(), t=w?.teams?.find(x=>x.id===body.teamId);
    if(!t||t.archived)return [404,{error:'TEAM_NOT_FOUND'}];
    const keys=t.agentKeys??[];
-   if(body.action==='create'){
+   if(['create','create-mcp-read'].includes(body.action)){
+     const scope=body.action==='create-mcp-read'?'mcp-read':undefined;
+     if(scope&&!['executor','reviewer'].includes(body.role))return [400,{error:'INVALID_ROLE'}];
      const config=registration(t,body.role,at);
      if(!config)return [400,{error:'INVALID_ROLE'}];
-     if(keys.some(x=>(x.slot??x.role)===body.role&&!x.revoked&&x.expiresAt>at))return [409,{error:'REVOKE_EXISTING_FIRST'}];
-     if(keys.length>=30)return [429,{error:'KEY_LIMIT'}];
-     t.durableOnly=true;
+     if(keys.some(x=>x.scope===scope&&(x.slot??x.role)===body.role&&!x.revoked&&x.expiresAt>at))return [409,{error:'REVOKE_EXISTING_FIRST'}];
+     if(keys.filter(k=>k.scope===scope).length>=30)return [429,{error:'KEY_LIMIT'}];
+     if(scope)config.key.scope=scope;else t.durableOnly=true;
      t.agentKeys=[...keys,{...config.key,hash:config.hash}];
      tx.set(ref,w);
      tx.create(db.doc('warRoomAgentKeys/'+config.hash),config.key);
