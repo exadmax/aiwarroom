@@ -174,3 +174,34 @@ test('admin hold preserves agent assignments and stage; resume or execution clea
  card.status='done';
  assert.equal(act('card-hold',{reason:'Do not reopen'}),409);
 });
+test('archived teams do not consume the active slot; restoring obeys the same limit',()=>{
+ const roles={coordinator:'julia',executor:'jorginho',reviewer:'diogo'};
+ const active=Array.from({length:14},(_,i)=>({id:'active-'+i,name:'Active '+i,archived:false,roles,cards:[]}));
+ const saved={id:'archived-01',name:'Archived first',archived:true,roles,cards:[{id:'keep-card',title:'Keep'}]};
+ const archive=[saved,{id:'archived-02',name:'Archived second',archived:true,roles,cards:[]}];
+ const w={teams:[...active,...archive],comments:{}},rows=[];
+ const act=(action,body={})=>editWorkspace(w,rows,{action,...body},t,()=> 'new-team');
+ assert.equal(act('team-create',{name:'New team',roles}),200);
+ assert.equal(act('team-create',{name:'Another team',roles}),429);
+ assert.equal(act('team-restore',{teamId:saved.id}),429);
+ assert.equal(saved.cards[0].id,'keep-card');
+ assert.equal(act('team-restore',{teamId:active[0].id}),200);
+ assert.equal(act('team-archive',{teamId:active[0].id,confirm:active[0].name}),200);
+ assert.equal(act('team-restore',{teamId:saved.id}),200);
+ assert.equal(saved.archived,false);
+ assert.equal(w.teams.filter(x=>!x.archived).length,15);
+ assert.equal(w.teams.length,17);
+});
+test('archived projects do not count; creation and reactivation share 24 active slots',()=>{
+ const active=Array.from({length:23},(_,i)=>({id:'project-'+i,name:'Active '+i,archived:false}));
+ const saved={id:'old-project',name:'Archive',archived:true};
+ const w={teams:[],comments:{},projects:[...active,saved,{id:'old-project-2',name:'Other archive',archived:true}]};
+ const act=(action,body={})=>editWorkspace(w,[],{action,...body},t,()=> 'new-project');
+ assert.equal(act('project-create',{name:'Fenda'}),200);
+ assert.equal(act('project-create',{name:'Another project'}),429);
+ assert.equal(act('project-restore',{projectId:saved.id}),429);
+ assert.equal(act('project-archive',{projectId:active[0].id,confirm:active[0].name}),200);
+ assert.equal(act('project-restore',{projectId:saved.id}),200);
+ assert.equal(w.projects.filter(x=>!x.archived).length,24);
+ assert.equal(w.projects.length,26);
+});
