@@ -205,3 +205,30 @@ test('archived projects do not count; creation and reactivation share 24 active 
  assert.equal(w.projects.filter(x=>!x.archived).length,24);
  assert.equal(w.projects.length,26);
 });
+test('the authenticated panel distinguishes team, project and storage capacity without persisting rejected writes',async()=>{
+ const roles={coordinator:'julia',executor:'jorginho',reviewer:'diogo'};
+ const origin='https://warroom.example.test';
+ let w,saves=0;
+ const doc=path=>({path});
+ const db={doc,runTransaction:async f=>f({
+  getAll:async(...docs)=>docs.map(d=>({data:()=>d.path==='humanWarRoom/control'?structuredClone(w):{cards:[]}})),
+  set(){saves++;},
+ })};
+ const handler=createHumanHandler({getDb:()=>db,getConfig:()=>cfg,now:()=>t,allowedOrigins:origin});
+ const act=async body=>{
+  const out={};
+  await handler({path:'/api/action',method:'POST',body,is:()=>true,get:n=>({Origin:origin,Cookie:'__session='+mint(key,t)})[n]},{
+   set(){return this;},status(code){out.code=code;return this;},json(result){out.result=result;return this;}
+  });return out;
+ };
+ w={teams:Array.from({length:15},(_,i)=>({id:'team-'+i,name:'Team '+i,roles,cards:[]})),comments:{}};
+ assert.deepEqual(await act({action:'team-create',name:'Next',roles}),{code:429,result:{error:'ACTIVE_TEAM_LIMIT'}});
+ w={teams:[],projects:Array.from({length:24},(_,i)=>({id:'proj-'+i,name:'Project '+i})),comments:{}};
+ assert.deepEqual(await act({action:'project-create',name:'Next'}),{code:429,result:{error:'ACTIVE_PROJECT_LIMIT'}});
+ w={teams:[],projects:[],comments:{},fixture:'a'.repeat(750000)};
+ assert.deepEqual(await act({action:'project-create',name:'Next'}),{code:429,result:{error:'WORKSPACE_FULL'}});
+ assert.equal(saves,0);
+ w={teams:[],projects:[],comments:{}};
+ assert.deepEqual(await act({action:'project-create',name:'Next'}),{code:200,result:{ok:true}});
+ assert.equal(saves,1);
+});
