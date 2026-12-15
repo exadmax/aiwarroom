@@ -79,7 +79,7 @@ test('execution pilot is opt-in, narrower than REST, and transactional per assig
   const headers={authorization:'Bearer '+credential.token,'x-aiwarroom-key':credential.token};
   const body=opts.body??{jsonrpc:'2.0',...(opts.notification?{}:{id:1}),method,params};
   const res={statusCode:200,set(){return this;},status(c){this.statusCode=c;return this;},json(o){this.body=o;return this;},end(){return this;}};
-  await handler({path:opts.path??'/mcp',method:opts.http??'POST',get:k=>headers[k.toLowerCase()],is:()=>true,body,rawBody:Buffer.from(JSON.stringify(body))},res);
+  await handler({path:opts.path??(credential===read?'/mcp':'/mcp-execution'),method:opts.http??'POST',get:k=>headers[k.toLowerCase()],is:()=>true,body,rawBody:Buffer.from(JSON.stringify(body))},res);
   return res;
  }
  const call=(name,args,opts)=>request('tools/call',{name:'warroom_'+name,arguments:args},opts);
@@ -88,6 +88,8 @@ test('execution pilot is opt-in, narrower than REST, and transactional per assig
  a.deepEqual(listed.map(t=>[t.name,t.annotations.readOnlyHint]),[['warroom_inbox',true],['warroom_claim',false],['warroom_submit',false]]);
  a.deepEqual((await request('tools/list',{}, {credential:read})).body.result.tools.map(t=>t.name),['warroom_inbox']);
  a.equal((await request('tools/list',{}, {credential:rest})).statusCode,401);
+ a.equal((await request('tools/list',{}, {credential:exec,path:'/mcp'})).statusCode,401);
+ a.equal((await request('tools/list',{}, {credential:read,path:'/mcp-execution'})).statusCode,401);
  a.equal((await request('',{}, {path:'/v1/inbox',http:'GET'})).statusCode,401);
  a.equal((await request('',{}, {path:'/v1/claim',body:{id:own}})).statusCode,401);
  const inbox=unbox(await call('inbox'));

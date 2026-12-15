@@ -47,8 +47,9 @@ Não mova o piloto para um time de produção.
 
 Emita separadamente uma chave **MCP de execução (piloto)** para o titular.
 As chaves anteriores não ganham permissões. A chave nova não funciona em REST.
-O conector privado usa o mesmo endpoint e autenticação de leitura; não cole
-uma chave em conversa, URL ou log.
+Cadastre outro conector privado com o sufixo `/mcp-execution` e autenticação
+Bearer. O endpoint `/mcp` continua apenas para leitura. Não cole uma chave
+em conversa, URL ou log.
 
 Com essa chave, `warroom_claim` aceita `id` e `receiptId` obtidos de
 `warroom_inbox`. `warroom_submit` usa os mesmos campos mais `text`

@@ -631,7 +631,7 @@ function keysFor(team){
    const {token}=await api('agent-keys',{action:mcp?'create-'+mode:'create',teamId:team.id,role});
    const title=el('h3','Chave criada. Copie agora.');const input=el('input');input.type='password';input.readOnly=true;input.value=token;input.setAttribute('aria-label','Chave que aparece uma vez');
    const copy=el('button','Copiar chave');copy.onclick=()=>navigator.clipboard.writeText(input.value).then(()=>showNotice('Chave copiada.')).catch(()=>input.select());
-   d.append(title,el('p','URL: '+endpoint+(mcp?'/mcp':'')),el('p',mcp?'Autenticação: Authorization: Bearer':'Cabeçalho: X-AIWarRoom-Key'),input,copy);await refresh();
+   d.append(title,el('p','URL: '+endpoint+(mode==='mcp-execute'?'/mcp-execution':mcp?'/mcp':'')),el('p',mcp?'Autenticação: Authorization: Bearer':'Cabeçalho: X-AIWarRoom-Key'),input,copy);await refresh();
   }catch(e){d.append(el('p',e.message));b.disabled=false;}};d.append(b);
  }
  }

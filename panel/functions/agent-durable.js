@@ -126,11 +126,11 @@ function createDurableHandler({getDb,now=Date.now,mcpExecuteTeam=executeTeam}){
  return async(req,res)=>{
    res.set('Cache-Control','private, no-store');
    res.set('X-Content-Type-Options','nosniff');
-   if(req.path==='/mcp')return agentMcp(req,res,async token=>{
+   if(['/mcp','/mcp-execution'].includes(req.path))return agentMcp(req,res,async token=>{
      const db=getDb(),at=now();
      const key=(await db.doc('warRoomAgentKeys/'+saltless(token)).get()).data();
      const canExecute=isMcpExecutor(key,mcpExecuteTeam());
-     if(key?.scope!=='mcp-read'&&!canExecute)return null;
+     if(req.path==='/mcp-execution'?!canExecute:key?.scope!=='mcp-read')return null;
      const work=(await db.doc('humanWarRoom/control').get()).data();
      const team=work?.teams?.find(t=>t.id===key.teamId);
      return activeKey(key,team,at)&&(!canExecute||registeredMcpExecutor(key,team))?{inbox:inboxProjection(team,work,key,at),canExecute}:null;
