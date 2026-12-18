@@ -51,11 +51,28 @@ function activeProfiles(team,round){
  const history=new Map((round?.members??[]).map(m=>[m.actor,m]));
  return (team.agentRoster??[]).filter(a=>a.active===true).map(a=>history.get(a.id)??{actor:a.id,noHistory:true});
 }
+let profileRequest=0;
 async function profiles(){
- const root=$('introductions');const {round}=await api('introductions');const team=current();
+ const request=++profileRequest,root=$('introductions');
+ const [board,{round}]=await Promise.all([api('board'),api('introductions')]);
+ if(request!==profileRequest||!showIntro)return;
+ data=board;
+ const teams=board.teams.filter(t=>!t.pilot&&!t.archived);
+ const team=teams.find(t=>t.id===selected)??teams.find(t=>teamAgents(t).length>0)??teams[0];
  root.replaceChildren(el('p','ONBOARDING · FORA DO KANBAN','eyebrow'),el('h1','Ficha do personagem'));
+ if(!team){root.append(el('p','Nenhum time ativo cadastrado.'));return;}
+ selected=team.id;
+ const label=el('label','Time das fichas'),choice=el('select');
+ choice.setAttribute('aria-label','Time das fichas');
+ for(const t of teams){
+  const project=board.projects?.find(p=>p.id===t.projectId);
+  choice.append(option(t.id,(project?project.name+' / ':'')+t.name));
+ }
+ choice.value=selected;
+ choice.onchange=()=>{selected=choice.value;return profiles().catch(e=>showNotice(e.message));};
+ label.append(choice);root.append(label);
  const members=activeProfiles(team,round);
- if(!members.length){root.append(el('p','Nenhum agente ativo cadastrado neste time. Selecione um time no quadro para ver suas fichas.'));return;}
+ if(!members.length){root.append(el('p','Nenhum agente ativo cadastrado neste time.'));return;}
  const n=members.filter(x=>x.status==='answered').length;
  root.append(el('p',team.name+' · '+n+'/'+members.length+' responderam. Resposta declarada não é o mesmo que capacidade verificada.'));
  const grid=el('div',undefined,'profile-grid');
