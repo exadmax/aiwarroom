@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const names={diogo:'Diogo · humano',julia:'Júlia · agente',jorginho:'Jorginho · agente',omeguinha:'Omeguinha · agente'};
+const names={diogo:'Diogo · humano',julia:'Júlia · agente',jorginho:'Toe Jam · agente',omeguinha:'Omeguinha · agente'};
 const events={agent_reassigned:'Agente desativado e trabalho redistribuido',coordination_held:'Bloqueio registrado',coordination_resumed:'Bloqueio removido',delivery_attempted:'Tentativa de aviso registrada',coordination_assigned:"Coordenacao assumida por Julia",human_overdue_takeover:"Etapa vencida assumida por humano",received:"Recebimento confirmado",solo_queued:"Transferido para solo",solo_restored:"Restaurado ao fluxo comum",solo_completed:'Concluído em modo solo',progress:'Atualizou o progresso',created:'Criado',moved:'Movido',claimed:'Assumido',human_claimed:'Assumido por humano',delivered:'Enviado à revisão',approved:'Aprovado',returned:'Devolvido',dependency_approved:'Dependência liberada',fallback_assigned:'Responsável substituído',eta_requested:'Previsão solicitada',owner_unavailable:'Responsável indisponível',eta_received:'Previsão recebida'};
 const lanes=[['queued','A fazer'],['working','Em andamento'],['waiting','Aguardando'],['review','Em revisão'],['done','Concluído']];
 let data,selected='pilot',pending=false,showIntro=false;
@@ -46,13 +46,21 @@ function capabilityForm(actor,key,previous={}){
   catch(err){d.append(el('p',err.message));}finally{b.disabled=false;}
  });
 }
+function activeProfiles(team,round){
+ if(!team||team.pilot||team.archived)return [];
+ const history=new Map((round?.members??[]).map(m=>[m.actor,m]));
+ return (team.agentRoster??[]).filter(a=>a.active===true).map(a=>history.get(a.id)??{actor:a.id,noHistory:true});
+}
 async function profiles(){
- const root=$('introductions');const {round}=await api('introductions');root.replaceChildren(el('p','ONBOARDING · FORA DO KANBAN','eyebrow'),el('h1','Ficha do personagem'));
- if(!round){root.append(el('p','A rodada ainda não foi aberta.'));return;}
- const n=round.members.filter(x=>x.status==='answered').length;
- root.append(el('p',(round.status==='done'?'Rodada concluída':'Rodada aberta')+' · '+n+'/'+round.members.length+' responderam. Resposta declarada não é o mesmo que capacidade verificada.'));
+ const root=$('introductions');const {round}=await api('introductions');const team=current();
+ root.replaceChildren(el('p','ONBOARDING · FORA DO KANBAN','eyebrow'),el('h1','Ficha do personagem'));
+ const members=activeProfiles(team,round);
+ if(!members.length){root.append(el('p','Nenhum agente ativo cadastrado neste time. Selecione um time no quadro para ver suas fichas.'));return;}
+ const n=members.filter(x=>x.status==='answered').length;
+ root.append(el('p',team.name+' · '+n+'/'+members.length+' responderam. Resposta declarada não é o mesmo que capacidade verificada.'));
  const grid=el('div',undefined,'profile-grid');
- for(const m of round.members){const x=el('article',undefined,'road-card');x.append(el('h2',display(m.actor)),el('p',m.response?'Respondeu às '+time(m.response.at)+' · '+new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo'}).format(new Date(m.response.at)):'Aguardando resposta do agente','signal-state'));
+ for(const m of members){const x=el('article',undefined,'road-card');x.append(el('h2',display(m.actor)),el('p',m.response?'Respondeu às '+time(m.response.at)+' · '+new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo'}).format(new Date(m.response.at)):'Aguardando resposta do agente','signal-state'));
+ if(m.noHistory){x.append(el('p','Agente cadastrado; ainda sem ficha de apresentação registrada.'));grid.append(x);continue;}
  if(m.response) for(const [k,label] of Object.entries(profileLabels)){x.append(el('h3',label),el('p',m.response.fields[k]??''));}
  x.append(el('h3','Capacidades e evid\u00eancias'));
  for(const [key,label] of Object.entries(capabilityNames)){
@@ -581,7 +589,12 @@ function manageRoster(team){
  for(const a of team.agentRoster??[]){
   const item=el('li',a.label+' ('+a.id+')'+(a.active?'':' · Desativado'));
   if(a.active){
-   const b=el('button','Remover');b.type='button';b.onclick=()=>removeAgent(team,a);item.append(' ',b);
+   const b=el('button','Remover');b.type='button';b.onclick=()=>removeAgent(team,a);
+   const rename=el('button','Renomear');rename.type='button';rename.onclick=()=>{
+    const box=dlg('Renomear '+a.label), input=field('Nome de exibição','label',a.label);
+    input.lastElementChild.maxLength=50;
+    submitForm(box,'Salvar nome',[input],(v,btn)=>mutate({action:'agent-rename',teamId:team.id,actor:a.id,...v},btn));
+   };item.append(' ',rename,' ',b);
   }
   list.append(item);
  }
