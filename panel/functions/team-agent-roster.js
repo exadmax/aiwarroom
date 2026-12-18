@@ -1,10 +1,10 @@
 'use strict';
 const budget=require('./card-stage-budget');
 const {isSolo}=require('./solo-card');
-const defaults=[{id:'julia',label:'J\u00falia',active:true},{id:'jorginho',label:'Jorginho',active:true},{id:'omeguinha',label:'Omeguinha',active:true}];
+const defaults=[{id:'julia',label:'J\u00falia',active:true},{id:'jorginho',label:'Toe Jam',active:true},{id:'omeguinha',label:'Omeguinha',active:true}];
 const validId=/^[a-z][a-z0-9-]{1,29}$/;
 const validAgentId=id=>typeof id==='string'&&validId.test(id)&&!['diogo','constructor','prototype','system','anonymous'].includes(id);
-const members=t=>Array.isArray(t?.agentRoster)?t.agentRoster:defaults.map(a=>({...a,active:!(t?.inactiveAgents??[]).includes(a.id)}));
+const members=t=>Array.isArray(t?.agentRoster)?t.agentRoster.map(a=>a.id==='jorginho'&&a.label==='Jorginho'?{...a,label:'Toe Jam'}:a):defaults.map(a=>({...a,active:!(t?.inactiveAgents??[]).includes(a.id)}));
 const isAgent=(t,id)=>validAgentId(id)&&members(t).some(a=>a.id===id&&a.active===true);
 const isPerson=(t,id)=>id==='diogo'||isAgent(t,id);
 const initialRoster=()=>defaults.filter(a=>a.id!=='omeguinha').map(a=>({...a}));
@@ -14,6 +14,13 @@ function manageAgents(work,t,body,at){
  const id=body.actor;
  if(!validAgentId(id))return 400;
  const roster=members(t), prior=roster.find(a=>a.id===id);
+ if(body.action==='agent-rename'){
+  const label=typeof body.label==='string'?body.label.trim():'';
+  if(!label||label.length>50)return 400;
+  if(!prior?.active)return 409;
+  t.agentRoster=roster.map(a=>a.id===id?{...a,label}:a);
+  return 200;
+ }
  if(body.action==='agent-add'){
   const label=typeof body.label==='string'?body.label.trim():'';
   if(!label||label.length>50)return 400;

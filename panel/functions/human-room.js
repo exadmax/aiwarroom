@@ -107,7 +107,7 @@ function editCard(c,action,body,pilot,at,board) {
 function editWorkspace(work, pilotRows, body, at, makeId=randomUUID) {
   const {action,teamId,cardId}=body;
   const team=work.teams.find(t=>t.id===teamId);
-  if(action==='agent-add'||action==='agent-remove')return roster.manageAgents(work,team,body,at);
+  if(['agent-add','agent-remove','agent-rename'].includes(action))return roster.manageAgents(work,team,body,at);
   if(action==='milestone-create'||action==='milestone-edit'){
     const pilot=teamId==='pilot';
     if(!pilot&&(!team||team.archived))return 404;
